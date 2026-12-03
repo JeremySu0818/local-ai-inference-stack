@@ -72,6 +72,20 @@ models:
   - completions
   - responses
   startup_timeout_seconds: 900
+- id: Qwen3.5-0.8B
+  backend: llama_cpp
+  hf_repo: unsloth/Qwen3.5-0.8B-GGUF
+  gguf: Qwen3.5-0.8B-BF16.gguf
+  mmproj: mmproj-BF16.gguf
+  mmproj_repo: unsloth/Qwen3.5-0.8B-GGUF
+  context_size: 262144
+  parallel: 64
+  ubatch_size: 2048
+  endpoints:
+    - chat/completions
+    - completions
+    - responses
+  startup_timeout_seconds: 900
 - id: Qwen-Image-2.1
   backend: qwen_image
   model_path: Qwen/Qwen-Image-2.1
