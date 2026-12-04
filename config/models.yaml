@@ -1,122 +1,5 @@
 models:
-- id: Qwen3.8-27B
-  backend: llama_cpp
-  hf_repo: lmstudio-community/Qwen3.8-27B-GGUF
-  gguf: Qwen3.8-27B-Q4_K_M.gguf
-  context_size: 262144
-  parallel: 8
-  endpoints:
-  - chat/completions
-  - completions
-  - responses
-  startup_timeout_seconds: 900
-  mmproj: mmproj-Qwen3.8-27B-BF16.gguf
-- id: Qwen4-35B-A3B
-  backend: llama_cpp
-  hf_repo: unsloth/Qwen4-35B-A3B-GGUF
-  gguf: UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
-  mmproj: mmproj-BF16.gguf
-  mmproj_repo: unsloth/Qwen4-35B-A3B-GGUF
-  context_size: 262144
-  parallel: 8
-  endpoints:
-  - chat/completions
-  - completions
-  - responses
-  startup_timeout_seconds: 900
-- id: gemma-4-E2B-it
-  backend: llama_cpp
-  hf_repo: ggml-org/gemma-4-E2B-it-GGUF
-  gguf: gemma-4-E2B-it-Q8_0.gguf
-  context_size: 131072
-  parallel: 128
-  endpoints:
-  - chat/completions
-  - completions
-  - responses
-  startup_timeout_seconds: 900
-  mmproj: mmproj-gemma-4-E2B-it-BF16.gguf
-- id: gemma-4-E4B-it
-  backend: llama_cpp
-  hf_repo: lmstudio-community/gemma-4-E4B-it-GGUF
-  gguf: gemma-4-E4B-it-Q8_0.gguf
-  context_size: 131072
-  parallel: 64
-  endpoints:
-  - chat/completions
-  - completions
-  - responses
-  startup_timeout_seconds: 900
-  mmproj: mmproj-gemma-4-E4B-it-BF16.gguf
-- id: NVIDIA-Nemotron-3.5-Lightning-30B-A3B
-  backend: llama_cpp
-  hf_repo: ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF
-  gguf: NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf
-  context_size: 1048576
-  parallel: 8
-  endpoints:
-  - chat/completions
-  - completions
-  - responses
-  startup_timeout_seconds: 900
-- id: nsfwvision-qwen3-vl-8b-v3
-  backend: llama_cpp
-  hf_repo: GitMylo/nsfwvision-qwen3-vl-8b-v3-gguf
-  gguf: nsfwvision_v3-Q4_K_M.gguf
-  context_size: 262144
-  parallel: 64
-  endpoints:
-  - chat/completions
-  - completions
-  - responses
-  startup_timeout_seconds: 900
-  mmproj: mmproj-nsfwvision_v3-f16.gguf
-- id: Inkling-2-Mini
-  backend: llama_cpp
-  hf_repo: Jobaar/Inkling-2-Mini-NVFP4-GGUF
-  gguf: Inkling-2-Mini-NVFP4.gguf
-  mmproj: mmproj-Inkling-2-Mini-BF16.gguf
-  mmproj_repo: ggml-org/Inkling-2-Mini-GGUF
-  context_size: 262144
-  parallel: 4
-  ubatch_size: 128
-  endpoints:
-  - chat/completions
-  - completions
-  - responses
-  startup_timeout_seconds: 900
-- id: Qwen3.5-0.8B
-  backend: llama_cpp
-  hf_repo: unsloth/Qwen3.5-0.8B-GGUF
-  gguf: Qwen3.5-0.8B-BF16.gguf
-  mmproj: mmproj-BF16.gguf
-  mmproj_repo: unsloth/Qwen3.5-0.8B-GGUF
-  context_size: 262144
-  parallel: 64
-  ubatch_size: 2048
-  endpoints:
-    - chat/completions
-    - completions
-    - responses
-  startup_timeout_seconds: 900
-- id: Qwen-Image-2.1
-  backend: qwen_image
-  model_path: Qwen/Qwen-Image-2.1
-  cpu_offload: auto
-  endpoints:
-  - images/generations
-  - images/edits
-  model_revision: d26bb61231c349cf6b7896fa83353113880e1ba3
-- id: embeddinggemma-2
-  backend: llama_cpp
-  hf_repo: ggml-org/embeddinggemma-2-GGUF
-  gguf: embeddinggemma-2-Q8_0.gguf
-  context_size: 8192
-  parallel: 1
-  embedding_dimensions: [768, 512, 256, 128]
-  endpoints:
-  - embeddings
-  startup_timeout_seconds: 120
+# Language Models
 - id: Edge0-145B
   backend: edge0
   hf_repo: Edge0/Edge0-145B-NVFP4
@@ -135,3 +18,120 @@ models:
   - responses
   startup_timeout_seconds: 2100
   stop_timeout_seconds: 60
+
+- id: gemma-4-E2B-it
+  backend: llama_cpp
+  hf_repo: ggml-org/gemma-4-E2B-it-GGUF
+  gguf: gemma-4-E2B-it-Q8_0.gguf
+  context_size: 131072
+  parallel: 128
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+  mmproj: mmproj-gemma-4-E2B-it-BF16.gguf
+
+- id: gemma-4-E4B-it
+  backend: llama_cpp
+  hf_repo: lmstudio-community/gemma-4-E4B-it-GGUF
+  gguf: gemma-4-E4B-it-Q8_0.gguf
+  context_size: 131072
+  parallel: 64
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+  mmproj: mmproj-gemma-4-E4B-it-BF16.gguf
+
+- id: Inkling-2-Mini
+  backend: llama_cpp
+  hf_repo: Jobaar/Inkling-2-Mini-NVFP4-GGUF
+  gguf: Inkling-2-Mini-NVFP4.gguf
+  mmproj: mmproj-Inkling-2-Mini-BF16.gguf
+  mmproj_repo: ggml-org/Inkling-2-Mini-GGUF
+  context_size: 262144
+  parallel: 4
+  ubatch_size: 128
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+
+- id: NVIDIA-Nemotron-3.5-Lightning-30B-A3B
+  backend: llama_cpp
+  hf_repo: ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF
+  gguf: NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf
+  context_size: 1048576
+  parallel: 8
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+
+- id: Qwen3.5-0.8B
+  backend: llama_cpp
+  hf_repo: unsloth/Qwen3.5-0.8B-GGUF
+  gguf: Qwen3.5-0.8B-BF16.gguf
+  mmproj: mmproj-BF16.gguf
+  mmproj_repo: unsloth/Qwen3.5-0.8B-GGUF
+  context_size: 262144
+  parallel: 64
+  ubatch_size: 2048
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+
+- id: Qwen3.8-27B
+  backend: llama_cpp
+  hf_repo: lmstudio-community/Qwen3.8-27B-GGUF
+  gguf: Qwen3.8-27B-Q4_K_M.gguf
+  context_size: 262144
+  parallel: 8
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+  mmproj: mmproj-Qwen3.8-27B-BF16.gguf
+
+- id: Qwen4-35B-A3B
+  backend: llama_cpp
+  hf_repo: unsloth/Qwen4-35B-A3B-GGUF
+  gguf: UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+  mmproj: mmproj-BF16.gguf
+  mmproj_repo: unsloth/Qwen4-35B-A3B-GGUF
+  context_size: 262144
+  parallel: 8
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+
+# Image Generation Models
+- id: Qwen-Image-2.1
+  backend: qwen_image
+  model_path: Qwen/Qwen-Image-2.1
+  cpu_offload: auto
+  endpoints:
+  - images/generations
+  - images/edits
+  model_revision: d26bb61231c349cf6b7896fa83353113880e1ba3
+
+# Embedding Models
+- id: embeddinggemma-2
+  backend: llama_cpp
+  hf_repo: ggml-org/embeddinggemma-2-GGUF
+  gguf: embeddinggemma-2-Q8_0.gguf
+  context_size: 8192
+  parallel: 1
+  embedding_dimensions: [768, 512, 256, 128]
+  endpoints:
+  - embeddings
+  startup_timeout_seconds: 120
