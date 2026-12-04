@@ -6,11 +6,12 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import struct
 
-from ..base import Backend, download, repository
+from ..base import Backend, backend_versions, download, repository
 
-VERSION = "b12653"
+VERSION = backend_versions()["LLAMA_CPP_VERSION"]
 
 DEFAULT_BATCH_SIZE = 2048
 
@@ -107,11 +108,27 @@ def configure(item: dict) -> dict:
     }
 
 
+_SPLIT_GGUF_RE = re.compile(r"^(.*-)(\d+)-of-(\d+)(\.gguf)$")
+
+
+def _gguf_parts(filename: str) -> tuple[str, ...]:
+    """Expand a split GGUF shard name into all shard filenames."""
+    match = _SPLIT_GGUF_RE.match(filename)
+    if not match:
+        return (filename,)
+    prefix, index, total, suffix = match.groups()
+    count = int(total)
+    if count <= 1 or len(index) != len(total):
+        return (filename,)
+    width = len(total)
+    return tuple(f"{prefix}{part:0{width}d}-of-{total}{suffix}" for part in range(1, count + 1))
+
+
 def prepare(model) -> None:
     """Put the model's weights in the shared cache so llama-server can open them."""
     for repo, filename in ((model.hf_repo, model.gguf), (model.mmproj_repo, model.mmproj)):
         if filename is not None:
-            download(repo, (filename,))
+            download(repo, _gguf_parts(filename))
 
 
 async def parse(model, endpoint: str, body: bytes, content_type: str) -> tuple[int, int] | None:

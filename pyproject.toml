@@ -14,3 +14,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "local_ai.router" = ["router.yaml"]
+"local_ai.backends" = ["versions.env"]

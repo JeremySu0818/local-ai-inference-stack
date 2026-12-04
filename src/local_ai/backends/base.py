@@ -94,6 +94,23 @@ def repository(value: Any, mid: str) -> str:
     return value
 
 
+def read_env(path: Path) -> dict[str, str]:
+    """Read KEY=VALUE pairs from a shell-compatible version file."""
+    values: dict[str, str] = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, _, value = line.partition("=")
+        values[key.strip()] = value.strip().strip("\"'")
+    return values
+
+
+def backend_versions() -> dict[str, str]:
+    """Read the shared backend version and checksum pins."""
+    return read_env(Path(__file__).with_name("versions.env"))
+
+
 def cached_file(repo: str, filename: str) -> str | None:
     """The cached path of a repository file, or None when it is not there."""
     from huggingface_hub import try_to_load_from_cache

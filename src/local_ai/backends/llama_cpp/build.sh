@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../versions.env
+. "$SCRIPT_DIR/../versions.env"
+
 LLAMA_DIR="$1"
 if [[ ! -x "$LLAMA_DIR/build/bin/llama-server" ]]; then
   jobs="${MAX_JOBS:-$(nproc)}"
@@ -15,8 +19,8 @@ if [[ ! -x "$LLAMA_DIR/build/bin/llama-server" ]]; then
     archive=$(mktemp)
     trap 'rm -f "$archive"' EXIT
     curl -fL --retry 5 --retry-delay 2 --connect-timeout 15 \
-      https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/b12653 -o "$archive"
-    printf '%s  %s\n' 'b6c4e39afd6fed0f4ed581ebb9905fcfcd17a91405213cd88802915cd045e22d' "$archive" | sha256sum -c -
+      "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/${LLAMA_CPP_VERSION}" -o "$archive"
+    printf '%s  %s\n' "$LLAMA_CPP_SHA256" "$archive" | sha256sum -c -
     tar -xzf "$archive" --strip-components=1 -C "$LLAMA_DIR"
     rm -f "$archive"
     trap - EXIT

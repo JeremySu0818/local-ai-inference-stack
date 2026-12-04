@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REVISION=4a7964de4b337532aad74b03714125deb7506e70
-EDGE0_URL=https://github.com/Edge0-AI/Edge0/archive/${REVISION}.tar.gz
-EDGE0_SHA=0e1080a9762aea455d64d40e917db6f04eb3a5515be70b63ab78b4ff8b67b3c9
-GGML_REVISION=3cf03257f219afbe7334045ff7c6a06ac68c627d
-GGML_URL=https://github.com/ggml-org/llama.cpp/archive/${GGML_REVISION}.tar.gz
-GGML_SHA=c076d7534afa0e5d0ec2a0d425b11e791c16f3de0d727221aea071cef156a280
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../versions.env
+. "$SCRIPT_DIR/../versions.env"
+
+EDGE0_URL=https://github.com/Edge0-AI/Edge0/archive/${EDGE0_REVISION}.tar.gz
+GGML_URL=https://github.com/ggml-org/llama.cpp/archive/${EDGE0_GGML_REVISION}.tar.gz
 
 EDGE0_DIR="$1"
 INFER="$EDGE0_DIR/edge0-infer/build/cpu/bin/edge0-infer"
@@ -41,13 +41,13 @@ fetch() {
 }
 
 if [[ ! -f "$EDGE0_DIR/edge0-strata/edge0/CONTRACT" ]]; then
-  printf 'Fetching Edge0 %s...\n' "${REVISION:0:7}"
-  fetch "$EDGE0_URL" "$EDGE0_SHA" "$EDGE0_DIR"
+  printf 'Fetching Edge0 %s...\n' "${EDGE0_REVISION:0:7}"
+  fetch "$EDGE0_URL" "$EDGE0_SHA256" "$EDGE0_DIR"
 fi
 ggml="$EDGE0_DIR/edge0-strata/third_party/llama.cpp"
 if [[ ! -f "$ggml/ggml/CMakeLists.txt" ]]; then
   printf 'Fetching ggml...\n'
-  fetch "$GGML_URL" "$GGML_SHA" "$ggml"
+  fetch "$GGML_URL" "$EDGE0_GGML_SHA256" "$ggml"
 fi
 
 if [[ ! -x "$STRATA" ]]; then

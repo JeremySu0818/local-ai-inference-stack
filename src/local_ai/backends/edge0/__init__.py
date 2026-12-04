@@ -14,9 +14,9 @@ import re
 import subprocess
 from urllib.parse import urlsplit
 
-from ..base import Backend, download, repository
+from ..base import Backend, backend_versions, download, repository
 
-REVISION = "4a7964de4b337532aad74b03714125deb7506e70"
+REVISION = backend_versions()["EDGE0_REVISION"]
 
 
 def cache_root() -> Path:

@@ -9,7 +9,8 @@
 ~~~bash
 mkdir -p ~/.local/bin ~/.config/systemd/user
 cat > ~/.local/bin/local-ai-session <<'EOF'
-#!/usr/bin/bash
+#!/bin/sh
+[ -r /etc/profile ] && . /etc/profile
 set -u
 
 cd /home/jeremy/local-ai-inference-stack || exit 1
