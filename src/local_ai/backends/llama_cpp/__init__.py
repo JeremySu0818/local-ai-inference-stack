@@ -14,6 +14,7 @@ from ..base import Backend, backend_versions, download, repository
 VERSION = backend_versions()["LLAMA_CPP_VERSION"]
 
 DEFAULT_BATCH_SIZE = 2048
+CACHE_TYPES = {"f32", "f16", "bf16", "f8_e4m3", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1"}
 
 RESERVED_ARGS = (
     "-m", "--model", "-mm", "--mmproj", "-a", "--alias", "--host", "--port",
@@ -68,6 +69,10 @@ def configure(item: dict) -> dict:
     if type(item.get("context_size")) is not int or item["context_size"] <= 0:
         raise ValueError(f"{mid}: context_size must be a positive integer")
     parallel = item.get("parallel", 1)
+    for field in ("cache_type_k", "cache_type_v"):
+        value = item.get(field, "q8_0")
+        if not isinstance(value, str) or value not in CACHE_TYPES:
+            raise ValueError(f"{mid}: {field} must be one of {', '.join(sorted(CACHE_TYPES))}")
     if type(parallel) is not int or not 1 <= parallel <= 256:
         raise ValueError(f"{mid}: parallel must be an integer from 1 to 256")
     ubatch = item.get("ubatch_size")
@@ -104,6 +109,8 @@ def configure(item: dict) -> dict:
         "context_size": item["context_size"],
         "parallel": parallel,
         "ubatch_size": ubatch,
+        "cache_type_k": item.get("cache_type_k", "q8_0"),
+        "cache_type_v": item.get("cache_type_v", "q8_0"),
         "embedding_dimensions": tuple(dimensions),
     }
 

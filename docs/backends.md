@@ -15,6 +15,8 @@ Router 依模型條目的 `backend` 選擇執行方式，依 `endpoints` 決定�
 
 `llama-server` 固定使用 `--n-gpu-layers all` 和 `--kv-unified`。`parallel` 個併發槽位共用 `context_size` 的容量。若要讓單一會話獨占上下文，可將 `parallel` 設為 1。
 
+可用 `cache_type_k` 和 `cache_type_v` 分別指定 KV 快取格式，預設皆為 `q8_0`。例如 `cache_type_k: q8_0` 搭配 `cache_type_v: q4_0` 可降低 V 快取的顯存用量；量化可能影響輸出品質，且需後端支援對應格式。
+
 可用 `ubatch_size` 設定物理批次大小。縮小批次可降低長上下文所需的運算緩衝區，但可能讓提示詞預填變慢。隨附的 `Inkling-2-Mini` 設定在 262144 token 的上下文使用 `ubatch_size: 128`，可作為調整顯存用量的參考。
 
 ### 文字轉向量

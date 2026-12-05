@@ -27,7 +27,7 @@ def server_args(model) -> list[str]:
         "--ctx-size", str(model.context_size), "--parallel", str(model.parallel),
         "--kv-unified",
         "--n-gpu-layers", "all", "--fit", "off", "--flash-attn", "on",
-        "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--jinja",
+        "--cache-type-k", model.cache_type_k, "--cache-type-v", model.cache_type_v, "--jinja",
     ))
     if model.ubatch_size is not None:
         args.extend(("--ubatch-size", str(model.ubatch_size)))

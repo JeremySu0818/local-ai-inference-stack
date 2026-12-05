@@ -35,6 +35,8 @@ class Model:
     context_size: int | None = None
     parallel: int = 1
     ubatch_size: int | None = None
+    cache_type_k: str = "q8_0"
+    cache_type_v: str = "q8_0"
     device: str | None = None
     model_options: tuple[str, ...] = ()
     engine_args: tuple[str, ...] = ()
