@@ -15,7 +15,11 @@ def server_args(model) -> list[str]:
     With unified KV, one slot can use the full configured context.
     """
     args = [str(server_path())]
-    for flag, filename, repo in (("-m", model.gguf, model.hf_repo), ("--mmproj", model.mmproj, model.mmproj_repo)):
+    for flag, filename, repo in (
+        ("-m", model.gguf, model.hf_repo),
+        ("--mmproj", model.mmproj, model.mmproj_repo),
+        ("--spec-draft-model", model.draft_gguf, model.draft_repo),
+    ):
         if filename is not None:
             path = cached_file(repo, filename)
             if path is None:

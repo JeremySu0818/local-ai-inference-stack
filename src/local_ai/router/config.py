@@ -32,6 +32,8 @@ class Model:
     gguf: str | None = None
     mmproj: str | None = None
     mmproj_repo: str | None = None
+    draft_gguf: str | None = None
+    draft_repo: str | None = None
     context_size: int | None = None
     parallel: int = 1
     ubatch_size: int | None = None

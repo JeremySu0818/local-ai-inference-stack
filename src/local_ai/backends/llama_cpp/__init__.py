@@ -23,6 +23,7 @@ RESERVED_ARGS = (
     "-ngl", "--gpu-layers", "--n-gpu-layers", "-fit", "--fit",
     "-fa", "--flash-attn", "-ctk", "--cache-type-k", "-ctv", "--cache-type-v",
     "--jinja", "--no-jinja", "--embedding", "--embeddings",
+    "-md", "--model-draft", "--spec-draft-model",
     "-b", "--batch-size", "-ub", "--ubatch-size",
 )
 
@@ -66,6 +67,14 @@ def configure(item: dict) -> dict:
         if mmproj is None:
             raise ValueError(f"{mid}: mmproj_repo requires mmproj")
         mmproj_repo = repository(mmproj_repo, mid)
+    draft_gguf = item.get("draft_gguf")
+    if draft_gguf is not None and (not isinstance(draft_gguf, str) or not draft_gguf.endswith(".gguf")):
+        raise ValueError(f"{mid}: invalid draft_gguf filename")
+    draft_repo = item.get("draft_repo")
+    if draft_repo is not None:
+        if draft_gguf is None:
+            raise ValueError(f"{mid}: draft_repo requires draft_gguf")
+        draft_repo = repository(draft_repo, mid)
     if type(item.get("context_size")) is not int or item["context_size"] <= 0:
         raise ValueError(f"{mid}: context_size must be a positive integer")
     parallel = item.get("parallel", 1)
@@ -106,6 +115,8 @@ def configure(item: dict) -> dict:
         "gguf": gguf,
         "mmproj": mmproj,
         "mmproj_repo": mmproj_repo or hf_repo,
+        "draft_gguf": draft_gguf,
+        "draft_repo": draft_repo or hf_repo,
         "context_size": item["context_size"],
         "parallel": parallel,
         "ubatch_size": ubatch,
@@ -133,7 +144,11 @@ def _gguf_parts(filename: str) -> tuple[str, ...]:
 
 def prepare(model) -> None:
     """Put the model's weights in the shared cache so llama-server can open them."""
-    for repo, filename in ((model.hf_repo, model.gguf), (model.mmproj_repo, model.mmproj)):
+    for repo, filename in (
+        (model.hf_repo, model.gguf),
+        (model.mmproj_repo, model.mmproj),
+        (model.draft_repo, model.draft_gguf),
+    ):
         if filename is not None:
             download(repo, _gguf_parts(filename))
 

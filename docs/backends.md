@@ -19,6 +19,14 @@ Router 依模型條目的 `backend` 選擇執行方式，依 `endpoints` 決定�
 
 可用 `ubatch_size` 設定物理批次大小。縮小批次可降低長上下文所需的運算緩衝區，但可能讓提示詞預填變慢。隨附的 `Inkling-2-Mini` 設定在 262144 token 的上下文使用 `ubatch_size: 128`，可作為調整顯存用量的參考。
 
+### MTP 與推測解碼
+
+隨附設定的文字生成模型皆啟用原廠 draft head。Gemma E2B、E4B 和 Nemotron 使用獨立 MTP GGUF；Qwen3.5、Qwen3.8 和 Qwen4 使用主 GGUF 內的 MTP 層。Inkling 的原廠 `mtp.safetensors` 對應 llama.cpp 的 DSpark drafter，因此使用 `draft-dspark`。llama.cpp 模型的 `--spec-draft-n-max` 皆設為 3；Edge0 使用模型套件內建的 MTP 設定。
+
+獨立 head 以 `draft_gguf` 指定檔名，`draft_repo` 指定來源，省略時沿用 `hf_repo`。`setup.sh` 會下載這些檔案，後端啟動時從 Hugging Face 快取解析路徑並傳入 `--spec-draft-model`。用 `engine_args` 設定 `--spec-type draft-mtp` 或 `draft-dspark`；內嵌 MTP 的模型不需要 `draft_gguf`。
+
+修改設定不會改變已載入的模型；下次載入模型時才會套用。新增 head 後需先下載檔案，但不必為此重啟目前的推論服務。
+
 ### 文字轉向量
 
 `embeddinggemma-2` 使用 `ggml-org/embeddinggemma-2-GGUF` 的 Q8_0（310 MB），回傳 768 維、已 L2 正規化的向量，上下文 8192 token。

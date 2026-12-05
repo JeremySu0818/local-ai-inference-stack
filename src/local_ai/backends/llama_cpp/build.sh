@@ -2,7 +2,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../versions.env
 . "$SCRIPT_DIR/../versions.env"
 
 LLAMA_DIR="$1"

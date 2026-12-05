@@ -2,7 +2,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../versions.env
 . "$SCRIPT_DIR/../versions.env"
 
 EDGE0_URL=https://github.com/Edge0-AI/Edge0/archive/${EDGE0_REVISION}.tar.gz
