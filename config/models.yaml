@@ -150,6 +150,43 @@ models:
   ubatch_size: 1024
   parallel: 2
   engine_args:
+  - --threads
+  - "12"
+  - --threads-batch
+  - "12"
+  - --spec-type
+  - draft-mtp
+  - --spec-draft-n-max
+  - "3"
+  - --no-mmproj-offload
+  - --spec-draft-type-k
+  - q8_0
+  - --spec-draft-type-v
+  - q8_0
+  - --spec-draft-n-ubatch
+  - "32"
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+
+- id: Qwen4-35B-A3B-UNCENSORED
+  backend: llama_cpp
+  hf_repo: dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF
+  gguf: Qwen4-35B-A3B-Q4_K_M.gguf
+  mmproj: mmproj-Qwen4-35B-A3B-BF16.gguf
+  draft_gguf: mtp-Qwen4-35B-A3B-Q4_K_M.gguf
+  context_size: 524288
+  cache_type_k: q5_0
+  cache_type_v: q5_0
+  ubatch_size: 1024
+  parallel: 2
+  engine_args:
+  - --threads
+  - "12"
+  - --threads-batch
+  - "12"
   - --spec-type
   - draft-mtp
   - --spec-draft-n-max

@@ -24,11 +24,11 @@ curl http://127.0.0.1:9000/v1/models
 
 ## 預設模型
 
-下表列出 [config/models.yaml](config/models.yaml) 隨附的 10 個模型。API 請求的 `model` 欄位使用表中的 ID，自訂設定啟動後則以 `/v1/models` 回傳的清單為準。
+下表列出 [config/models.yaml](config/models.yaml) 隨附的 11 個模型。API 請求的 `model` 欄位使用表中的 ID，自訂設定啟動後則以 `/v1/models` 回傳的清單為準。
 
 | 用途 | 模型 ID |
 | --- | --- |
-| 對話、文字補全、Responses | `gemma-4-E2B-it`、`gemma-4-E4B-it`、`Inkling-2-Mini`、`NVIDIA-Nemotron-3.5-Lightning-30B-A3B`、`Qwen3.5-0.8B`、`Qwen3.8-27B`、`Qwen4-35B-A3B` |
+| 對話、文字補全、Responses | `gemma-4-E2B-it`、`gemma-4-E4B-it`、`Inkling-2-Mini`、`NVIDIA-Nemotron-3.5-Lightning-30B-A3B`、`Qwen3.5-0.8B`、`Qwen3.8-27B`、`Qwen4-35B-A3B`、`Qwen4-35B-A3B-UNCENSORED` |
 | 對話、Responses | `Edge0-145B` |
 | 圖片生成與編輯 | `Qwen-Image-2.1` |
 | 文字轉向量 | `embeddinggemma-2` |
