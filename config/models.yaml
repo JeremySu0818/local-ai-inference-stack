@@ -151,9 +151,9 @@ models:
   parallel: 2
   engine_args:
   - --threads
-  - "12"
+  - "24"
   - --threads-batch
-  - "12"
+  - "24"
   - --spec-type
   - draft-mtp
   - --spec-draft-n-max
@@ -184,9 +184,9 @@ models:
   parallel: 2
   engine_args:
   - --threads
-  - "12"
+  - "24"
   - --threads-batch
-  - "12"
+  - "24"
   - --spec-type
   - draft-mtp
   - --spec-draft-n-max
