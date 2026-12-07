@@ -171,6 +171,23 @@ models:
   - responses
   startup_timeout_seconds: 900
 
+- id: Qwen4-35B-A3B-Fast
+  backend: basalt
+  hf_repo: jesdga/Qwen4-35B-A3B-Basalt
+  pack: Qwen4-35B-A3B-NVFP4.basalt
+  context_size: 1048576
+  parallel: 1
+  model_options:
+    kv: int8
+    vision: dynamic
+    ple-io: ram
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+  stop_timeout_seconds: 60
+
 - id: Qwen4-35B-A3B-UNCENSORED
   backend: llama_cpp
   hf_repo: dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF

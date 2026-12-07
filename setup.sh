@@ -37,6 +37,8 @@ need_llama=0
 if [[ "$BACKENDS" == *llama_cpp* ]]; then need_llama=1; fi
 need_edge0=0
 if [[ "$BACKENDS" == *edge0* ]]; then need_edge0=1; fi
+need_basalt=0
+if [[ "$BACKENDS" == *basalt* ]]; then need_basalt=1; fi
 
 LLAMA_DIR=""
 if [[ "$need_llama" == 1 ]]; then
@@ -45,6 +47,10 @@ fi
 EDGE0_DIR=""
 if [[ "$need_edge0" == 1 ]]; then
   EDGE0_DIR=$("$PYTHON" -m local_ai.backends.edge0 source-dir)
+fi
+BASALT_DIR=""
+if [[ "$need_basalt" == 1 ]]; then
+  BASALT_DIR=$("$PYTHON" -m local_ai.backends.basalt source-dir)
 fi
 
 build_llama=0
@@ -93,6 +99,9 @@ fi
 if [[ "$build_edge0" == 1 ]]; then
   bash "$ROOT_DIR/src/local_ai/backends/edge0/build.sh" "$EDGE0_DIR"
 fi
+if [[ "$need_basalt" == 1 ]]; then
+  bash "$ROOT_DIR/src/local_ai/backends/basalt/build.sh" "$BASALT_DIR"
+fi
 
 "$PYTHON" -m scripts.prepare_models "$CONFIG_PATH"
 
@@ -104,4 +113,7 @@ fi
 if [[ "$need_edge0" == 1 ]]; then
   printf 'Edge0: %s/edge0-infer/build/cpu/bin/edge0-infer\n' "$EDGE0_DIR"
   printf 'Edge0 images: %s/edge0-strata/build-vision/bin/strata-vision\n' "$EDGE0_DIR"
+fi
+if [[ "$need_basalt" == 1 ]]; then
+  printf 'Basalt: %s/bin/basalt\n' "$BASALT_DIR"
 fi

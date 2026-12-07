@@ -33,7 +33,7 @@ export AI_ROUTER_CONFIG="$PWD/config/models.local.yaml"
 ./start.sh
 ```
 
-`setup.sh` 依清單決定是否編譯 llama.cpp 或 Edge0，並準備列出的模型。新增模型或變更權重後，重新執行同一個安裝指令。若模型下載失敗，可依終端機印出的 `hf download` 指令重試，再執行 `./setup.sh`。llama.cpp 會重用 Hugging Face 快取中的 GGUF 檔案。Edge0 也可透過 `model_path` 使用現有權重目錄。
+`setup.sh` 依清單決定是否編譯 llama.cpp 或 Edge0、下載 Basalt 發布套件，並準備列出的模型。新增模型或變更權重後，重新執行同一個安裝指令。若模型下載失敗，可依終端機印出的 `hf download` 指令重試，再執行 `./setup.sh`。llama.cpp 會重用 Hugging Face 快取中的 GGUF 檔案。Edge0 也可透過 `model_path` 使用現有權重目錄。Basalt 同樣重用 Hugging Face 快取中的 `.basalt` 權重檔案。
 
 ## 排程管理
 

@@ -6,6 +6,7 @@ Router 依模型條目的 `backend` 選擇執行方式，依 `endpoints` 決定�
 | --- | --- | --- |
 | [`llama_cpp`](#llama_cpp) | 啟動 `llama-server` 並代理 HTTP 請求 | 對話、文字補全、Responses、文字轉向量，部分模型接受圖片輸入 |
 | [`edge0`](#edge0) | 啟動 `edge0-infer` 並代理 HTTP 請求 | Edge0 145B 的對話、Responses 和圖片輸入 |
+| [`basalt`](#basalt) | 啟動 `bin/basalt serve` 並代理 HTTP 請求 | Qwen4-35B-A3B-Fast 的對話、文字補全、Responses 和圖片輸入 |
 | [`qwen_image`](#qwen_image) | 在獨立 worker 中執行 Diffusers pipeline | Qwen Image 2.1 的圖片生成與編輯 |
 | [`http`](#http) | 依設定啟動自訂 HTTP 服務並代理請求 | 自訂模型條目可使用 |
 
@@ -85,6 +86,36 @@ curl http://127.0.0.1:9000/v1/chat/completions \
 引擎會自行設定的參數（如 `--max-context`、`--vision`）不允許在 `engine_args` 中重複指定，設定載入時即會拒絕。
 
 本機已下載過權重時，可以用 `model_path` 指向現有的權重目錄，讓 `setup.sh` 與排程器直接使用它而不另存一份；此時仍會檢查檔案是否完整。
+
+## basalt
+
+Router 啟動 `bin/basalt serve`，由 Basalt 引擎在 NVIDIA Blackwell GPU（SM 12.0）上推論，並提供本機 OpenAI 相容 API。隨附設定使用 `Qwen4-35B-A3B-Fast`。
+
+- 引擎以固定版本的預設發布套件安裝：`setup.sh` 下載 tar.gz、校驗 SHA-256 後解壓到共用快取（`~/.cache/local-ai-inference-stack/`），並用套件內的 `requirements.txt` 建立伺服器專用的 `.venv`。不進行編譯，不需要 nvcc。
+- 需要 R580 或更新版本的 NVIDIA 驅動、CUDA 13 執行時函式庫，以及 glibc 2.38 與 GCC 13 的 libstdc++（Ubuntu 24.04 起）。
+- 權重是 Hugging Face repo 內的單一 `.basalt` 檔案（Qwen4-35B-A3B-Fast 約 34 GB），`setup.sh` 下載到共用 HF 快取，後端啟動時從快取解析路徑傳入。
+- 僅支援 `chat/completions`、`completions` 與 `responses`，不支援文字轉向量端點。
+- 支援圖片與影片輸入：`vision: dynamic` 在主 GPU 上以引擎內編碼器處理，閒置時不佔顯存；影片解碼需要機器上有 FFmpeg 6 到 9。
+
+### 模型與引擎設定
+
+| 設定 | 用途 |
+| --- | --- |
+| `pack` | HF repo 內的 `.basalt` 權重檔名 |
+| `context_size` | 上下文長度上限（`--max-context`），Qwen4-35B-A3B 最高 1048576 |
+| `parallel` | 併發請求數上限（`--max-running`），1 到 64；1 時單一請求獨占整個上下文 |
+| `model_options` | 引擎選項，見下表 |
+| `engine_args` | 直接傳給引擎的參數，例如 `--drafter mtp` 改用 MTP 草稿器 |
+
+| `model_options` | 值 | 用途 |
+| --- | --- | --- |
+| `kv` | `fp16`、`int8`、`nvfp4`、`q4_0`、`k8v4`、`k8v5` | KV 快取格式；`int8` 約減半顯存用量 |
+| `vision` | `off`、`dynamic`、`cpu` | 圖片輸入；`dynamic` 在引擎內、主 GPU 上編碼 |
+| `ple-io` | `direct`、`ram` | n-gram 嵌入表讀取；`direct` 從 SSD 直讀、`ram` 整表鎖進記憶體，讀取較快 |
+
+引擎與伺服器自行設定的參數（如 `--max-context`、`--max-running`、`--kv`、`--vision`、`--ple-io`、`--alias`、`--host`、`--port`）不允許在 `engine_args` 中重複指定，設定載入時即會拒絕。
+
+隨附設定使用 `--kv int8`、`--vision dynamic` 和 `--ple-io ram`，`parallel: 1` 讓單一請求獨占完整上下文。修改設定不會改變已載入的模型；下次載入模型時才會套用。
 
 ## qwen_image
 

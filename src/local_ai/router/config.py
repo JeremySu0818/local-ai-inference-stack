@@ -30,6 +30,7 @@ class Model:
     model_revision: str | None = None
     hf_repo: str | None = None
     gguf: str | None = None
+    pack: str | None = None
     mmproj: str | None = None
     mmproj_repo: str | None = None
     draft_gguf: str | None = None
