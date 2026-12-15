@@ -4,7 +4,7 @@
 
 ## 快速開始
 
-安裝需要 NVIDIA 驅動、CUDA Toolkit（含 `nvcc`）、C/C++ 編譯工具、`git` 和 `curl`；`uv`、CMake 和 Ninja 會由 `setup.sh` 自動安裝。llama.cpp、Basalt 與 Edge0 由 `setup.sh` 從上游 Git repository 取得原始碼並在本機編譯，版本釘在 [src/local_ai/backends/versions.env](src/local_ai/backends/versions.env)（見 [服務維運](docs/operations.md#引擎版本與建置)）。首次安裝會編譯三個引擎並下載依賴和已設定的模型，請預留磁碟空間與數十分鐘：模型權重（Edge0 145B 約 107 GB、Qwen4-35B-A3B-Fast 約 34 GB、Inkling 2 Mini 約 18 GB）之外，引擎原始碼與建置目錄各佔數 GB（XDG 快取下）。
+安裝需要 NVIDIA 驅動、CUDA Toolkit（含 `nvcc`）、C/C++ 編譯工具、`git` 和 `curl`；`uv`、CMake 和 Ninja 會由 `setup.sh` 自動安裝。llama.cpp、Basalt 與 Edge0 由 `setup.sh` 從上游 Git repository 取得原始碼並在本機編譯，版本釘在 [src/local_ai/backends/versions.env](src/local_ai/backends/versions.env)（見 [服務維運](docs/operations.md#引擎版本與建置)）。首次安裝會編譯三個引擎並下載依賴和已設定的模型，請預留磁碟空間與數十分鐘：模型權重（Qwen3.8-Flash-Next 約 123 GB、Edge0 145B 約 107 GB、Qwen4-35B-A3B-Fast 約 34 GB、Inkling 2 Mini 約 18 GB）之外，引擎原始碼與建置目錄各佔數 GB（XDG 快取下）。
 
 在專案目錄執行安裝，完成後啟動服務。
 
@@ -24,11 +24,11 @@ curl http://127.0.0.1:9000/v1/models
 
 ## 預設模型
 
-下表列出 [config/models.yaml](config/models.yaml) 隨附的 12 個模型。API 請求的 `model` 欄位使用表中的 ID，自訂設定啟動後則以 `/v1/models` 回傳的清單為準。
+下表列出 [config/models.yaml](config/models.yaml) 隨附的 13 個模型。API 請求的 `model` 欄位使用表中的 ID，自訂設定啟動後則以 `/v1/models` 回傳的清單為準。
 
 | 用途 | 模型 ID |
 | --- | --- |
-| 對話、文字補全、Responses | `gemma-4-E2B-it`、`gemma-4-E4B-it`、`Inkling-2-Mini`、`NVIDIA-Nemotron-3.5-Lightning-30B-A3B`、`Qwen3.5-0.8B`、`Qwen3.8-27B`、`Qwen4-35B-A3B`、`Qwen4-35B-A3B-Fast`、`Qwen4-35B-A3B-UNCENSORED` |
+| 對話、文字補全、Responses | `gemma-4-E2B-it`、`gemma-4-E4B-it`、`Inkling-2-Mini`、`NVIDIA-Nemotron-3.5-Lightning-30B-A3B`、`Qwen3.5-0.8B`、`Qwen3.8-27B`、`Qwen3.8-Flash-Next`、`Qwen4-35B-A3B`、`Qwen4-35B-A3B-Fast`、`Qwen4-35B-A3B-UNCENSORED` |
 | 對話、Responses | `Edge0-145B` |
 | 圖片生成與編輯 | `Qwen-Image-2.1` |
 | 文字轉向量 | `embeddinggemma-2` |

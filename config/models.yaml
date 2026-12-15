@@ -138,6 +138,26 @@ models:
   startup_timeout_seconds: 900
   mmproj: mmproj-Qwen3.8-27B-BF16.gguf
 
+- id: Qwen3.8-Flash-Next
+  backend: basalt
+  hf_repo: jesdga/Qwen3.8-Flash-Next-Basalt
+  pack: Qwen3.8-FN-NVFP4-DQ6_K.basalt
+  context_size: 262144
+  parallel: 1
+  model_options:
+    kv: int8
+    vision: dynamic
+    ple-io: direct
+  engine_args:
+  - --ram-reserve-mib
+  - "4096"
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+  stop_timeout_seconds: 60
+
 - id: Qwen4-35B-A3B
   backend: llama_cpp
   hf_repo: unsloth/Qwen4-35B-A3B-GGUF
