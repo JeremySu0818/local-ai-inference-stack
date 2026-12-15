@@ -3,25 +3,36 @@
 The stack builds llama.cpp, Basalt and Edge0 from their upstream Git repositories instead of
 installing release artifacts.  One place owns that mechanism:
 
-* **Versions** live in ``versions.env`` next to this module, one ``*_REVISION`` key per engine.
-  A revision is a release tag or a full commit hash — never a floating branch.
-* **Resolution and locking** happen at setup time only.  A tag is resolved to the commit it
-  points at and the commit is locked into the build directory's state; if the tag later moves
-  upstream, the locked build stays put and setup says so, so a deploy never changes silently.
-* **Layout**: every engine builds into its own versioned directory under the XDG cache,
-  ``$XDG_CACHE_HOME/local-ai-inference-stack/sources/<engine>/<revision>/``, a detached-HEAD
-  checkout that keeps its ``.git`` metadata.  Directories of other revisions are never touched,
-  which is what makes switching versions back and forth cheap and rollback possible.
-* **Identity**: the state records the resolved commit, a hash of every input that shapes the
-  artifacts (dependency revisions, build settings, local patches) and the hashes of the
-  artifacts themselves.  Setup re-runs a build only when one of those changed or an artifact
-  no longer verifies; everything else is a no-op.
-* **Runtime** uses :func:`runtime_dir` and nothing else here: no network, no resolution, no
-  git.  It picks the stamped managed build when there is one, and otherwise falls back to the
-  pre-source-build install directory of the same engine, so an installation that has not run
-  the new ``./setup.sh`` yet keeps serving, and an old build stays reachable for rollback.
-  The managed path is a pure function of the revision string, so setup and runtime agree on
-  every path without resolving anything.
+* **Versions** live in ``versions.env`` next to this module: a ``*_REVISION`` pin per engine —
+  a release tag or a full commit hash, never a floating branch — and, for a tag pin, the
+  ``*_COMMIT`` the tag was locked to when it was pinned.  Setup builds the locked commit:
+  a fresh install, a cleared cache and a failed first build all resolve the same source,
+  and a setup whose commit is already on disk needs no network at all.  A tag that moved
+  upstream never changes a build silently; when setup does talk to upstream it says so.
+* **Builds are isolated by identity.**  Every engine revision keeps its builds under
+  ``sources/<engine>/<revision>/builds/<key>/``, where the key covers the upstream commit,
+  the dependency revisions, every build setting that shapes the artifacts — including the
+  CUDA toolkit, the compilers and the GPU architectures — and the local patches.  Settings
+  that produce different artifacts never share a directory, and successful builds are kept
+  (nothing is deleted automatically), so rollback is republishing an earlier key.
+* **Publishing is atomic.**  A build directory records its artifact hashes in
+  ``.stack/build.json``; only a build whose artifacts and dependency checks pass gets the
+  revision's ``published.json`` pointer (one ``os.replace``).  Setup withdraws the pointer
+  before it reworks a published build and republishes only after the new artifacts verify,
+  so a build in progress, a failed one, an interrupted one or a corrupted one is never
+  what the runtime picks up, and a failed rebuild leaves the last good build published.
+  Build directories are never moved after the fact: CMake caches, venvs and RUNPATHs
+  bake their absolute paths in, and the runtime follows the pointer to the canonical one.
+* **Corruption is rebuilt, not re-blessed.**  Artifact hashes are compared against the
+  stamp; a mismatch means the bytes are not what the build produced.  Incremental builds
+  do not necessarily regenerate a corrupt-but-fresh-timestamped output, so the build
+  directory is discarded and rebuilt from source — never re-hashed and stamped as-is.
+* **Runtime** uses :func:`runtime_dir` and nothing else here: no network, no version
+  resolution, no git.  It follows the published pointer; while the pinned revision has
+  no build directory at all it falls back to the pre-source-build install directory of
+  the same engine (migration and rollback), and otherwise names the directory setup
+  would create, so a missing or withdrawn build fails loudly instead of serving
+  something else.
 
 Nothing at import time touches the network, the home directory or the filesystem: the registry
 imports the backend packages into the router, and a process without ``HOME`` must still start.
@@ -36,10 +47,11 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
-from typing import Callable
+from typing import Callable, Sequence
 
 FULL_HASH = re.compile(r"^[0-9a-f]{40}$")
 TAG_CHARS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
@@ -60,9 +72,18 @@ REVISION_KEYS = {
     "edge0_ggml": "EDGE0_GGML_REVISION",
 }
 
+# For a tag pin, the versions.env key holding the commit the tag was locked to; a full
+# commit-hash pin needs none (the pin is its own commit).
+COMMIT_KEYS = {
+    "llama_cpp": "LLAMA_CPP_COMMIT",
+    "basalt": "BASALT_COMMIT",
+    "edge0": "EDGE0_COMMIT",
+    "edge0_ggml": "EDGE0_GGML_COMMIT",
+}
+
 # Install directories from before the source-build layout, kept on disk for rollback.  The
-# runtime falls back to one only while the stamped managed build of the pinned revision does
-# not exist; the first ./setup.sh run against the new layout makes the table dormant.
+# runtime falls back to one only while the pinned revision has no build directory at all;
+# the first ./setup.sh run against the new layout makes the table dormant.
 LEGACY_DIRS = {
     "llama_cpp": "llama.cpp-v1.1.1",
     "edge0": "edge0-4a7964d",
@@ -70,6 +91,7 @@ LEGACY_DIRS = {
 }
 
 STATE_FILE = ".stack/build.json"
+PUBLISHED_FILE = "published.json"
 
 RETRY_ATTEMPTS = 5
 RETRY_DELAY_SECONDS = 2
@@ -117,30 +139,94 @@ def revision_of(engine: str) -> str:
     return value
 
 
-def managed_dir(engine: str, revision: str | None = None) -> Path:
-    """The versioned build directory of one engine at its pinned revision.
+def resolve_pins(engine: str, revision: str | None = None) -> tuple[str, str]:
+    """The (revision, commit) pair a build is identified by, without touching a checkout."""
+    revision = revision if revision is not None else revision_of(engine)
+    if FULL_HASH.match(revision):
+        return revision, revision
+    from .base import backend_versions
 
-    A pure function of the revision string: setup builds here and runtime resolves here, so
-    the two never disagree and runtime needs no resolution of its own.
-    """
+    commit_key = COMMIT_KEYS.get(engine)
+    recorded = backend_versions().get(commit_key, "") if commit_key else ""
+    if recorded:
+        if not FULL_HASH.match(recorded):
+            raise SourceError(
+                f"{commit_key}={recorded!r} is not a full 40-character commit hash; the commit "
+                f"a tag pin locks to must be recorded in full"
+            )
+        return revision, recorded
+    commit = resolve_tag_commit(engine, revision)
+    pin = f"{commit_key}={commit}" if commit_key else f"a {engine} *_COMMIT pin={commit}"
+    print(
+        f"{engine}: {revision} resolved to {commit}; record {pin} in versions.env "
+        "to lock the source for fresh installs, cache clears and offline reuse",
+        file=sys.stderr,
+    )
+    return revision, commit
+
+
+def revision_dir(engine: str, revision: str | None = None) -> Path:
+    """The directory one engine revision keeps its builds and its published pointer in."""
     revision = revision if revision is not None else revision_of(engine)
     return cache_root() / "sources" / engine / slug(revision)
 
 
-def runtime_dir(engine: str) -> Path:
-    """The directory the backend launches from: the stamped managed build when it exists.
+def read_published(revision_dir: Path) -> dict | None:
+    """The published pointer of a revision, or None when absent or not a usable record."""
+    try:
+        data = json.loads((revision_dir / PUBLISHED_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("key"), str) or not data["key"]:
+        return None
+    return data
 
-    Otherwise the pre-source-build install directory of the engine, when one is on disk, and
-    otherwise the managed path anyway, so a missing build reports the path setup would create.
-    No network and no git: this runs inside the router's serve processes.
+
+def publish(revision_dir: Path, engine: str, revision: str, commit: str, key: str) -> None:
+    """Point the revision at a verified build, atomically."""
+    revision_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "engine": engine,
+        "revision": revision,
+        "commit": commit,
+        "key": key,
+        "published_at": int(time.time()),
+    }
+    temporary = revision_dir / f"{PUBLISHED_FILE}.tmp.{os.getpid()}"
+    temporary.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(temporary, revision_dir / PUBLISHED_FILE)
+
+
+def unpublish(revision_dir: Path) -> None:
+    """Withdraw the pointer: nothing of this revision is served until the next publish."""
+    try:
+        (revision_dir / PUBLISHED_FILE).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def runtime_dir(engine: str) -> Path:
+    """The directory the backend launches from: the published build, when there is one.
+
+    No network, no resolution, no git — one small file and one existence check, so this
+    runs inside the router's serve processes.  While the pinned revision has no build
+    directory at all, the pre-source-build install directory of the engine serves (the
+    migration and rollback path); once the revision has a directory, only its published
+    build is served, and a revision without one reports its own path so a missing or
+    withdrawn build fails loudly instead of silently running another version.
     """
-    managed = managed_dir(engine)
-    if (managed / STATE_FILE).is_file():
-        return managed
-    legacy = LEGACY_DIRS.get(engine)
-    if legacy is not None and (cache_root() / legacy).is_dir():
-        return cache_root() / legacy
-    return managed
+    revision = revision_of(engine)
+    rev_dir = revision_dir(engine, revision)
+    published = read_published(rev_dir)
+    if published is not None:
+        candidate = rev_dir / "builds" / published["key"]
+        if candidate.is_dir():
+            return candidate
+    if not rev_dir.exists():
+        legacy = LEGACY_DIRS.get(engine)
+        if legacy is not None and (cache_root() / legacy).is_dir():
+            return cache_root() / legacy
+    return rev_dir
 
 
 # --------------------------------------------------------------------------- git plumbing
@@ -152,11 +238,19 @@ def _git_env() -> dict:
     return env
 
 
-def git(directory: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    """Run one git command in a repository, without a terminal prompt."""
+def git(directory: Path, *args: str, check: bool = True, local: bool = False) -> subprocess.CompletedProcess:
+    """Run one git command in a repository, without a terminal prompt.
+
+    ``local`` marks a pure check: lazy fetching is off, so a partial clone (the blobless
+    checkouts this stack makes) can never answer a question about local state by
+    quietly talking to the network.
+    """
+    env = _git_env()
+    if local:
+        env["GIT_NO_LAZY_FETCH"] = "1"
     done = subprocess.run(
         ["git", "-C", str(directory), "-c", "advice.detachedHead=false", *args],
-        env=_git_env(),
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -193,30 +287,121 @@ def git_head(directory: Path) -> str | None:
     return done.stdout.strip() or None
 
 
-def _tree_dirty(directory: Path) -> bool:
-    done = git(directory, "status", "--porcelain", "--untracked-files=no", check=False)
-    return done.returncode == 0 and bool(done.stdout.strip())
+def modified_tracked(directory: Path) -> set[str]:
+    """Tracked paths whose worktree content differs from HEAD (local patches included).
+
+    A status that cannot run is an error, not an empty set: no caller may read "no
+    drift" from a check that never happened.
+    """
+    done = git(directory, "status", "--porcelain", "--untracked-files=no", check=False, local=True)
+    if done.returncode != 0:
+        raise SourceError(f"git status failed in {directory}: {(done.stderr or done.stdout).strip()}")
+    paths = set()
+    for line in done.stdout.splitlines():
+        entry = line[3:]
+        if " -> " in entry:
+            entry = entry.rsplit(" -> ", 1)[1]
+        paths.add(entry.strip('"'))
+    return paths
 
 
-def ensure_repo(directory: Path, engine: str) -> None:
-    """A blobless clone of the engine's repository; the caller checks a commit out of it.
+def tree_matches(directory: Path, commit: str, dirty_allowed: Sequence[str]) -> bool:
+    """HEAD at the commit, with only the expected patched files differing from it.
 
-    An existing clone is refreshed from upstream so tag resolution sees current refs.
+    A tree that cannot be inspected does not match: an unverifiable build is not a
+    trusted one, and the rebuild path gets its chance to put things right.
+    """
+    if git_head(directory) != commit:
+        return False
+    try:
+        return modified_tracked(directory) <= set(dirty_allowed)
+    except SourceError:
+        return False
+
+
+def commit_present(directory: Path, commit: str) -> bool:
+    """Whether the commit is in the local object store — answered without any network,
+    even from a partial clone whose promisor would otherwise lazy-fetch it."""
+    return git(directory, "cat-file", "-e", f"{commit}^{{commit}}", check=False, local=True).returncode == 0
+
+
+def resolve_tag_commit(engine: str, revision: str) -> str:
+    """The commit a tag points at upstream, asked of the remote with ls-remote.
+
+    Only used for a tag pin whose commit is not recorded in versions.env.  A tag that
+    does not exist is a pin error and fails at once; transport failures retry.
+    """
+    url = REPOSITORIES[engine]
+    ref = f"refs/tags/{revision}"
+    last: SourceError | None = None
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        # The trailing "*" makes ls-remote list the peeled line an annotated tag
+        # carries too (an exact pattern would only match the tag object itself);
+        # the loop below keeps only the two exact names.
+        done = subprocess.run(
+            ["git", "ls-remote", "--tags", url, f"{ref}*"],
+            env=_git_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if done.returncode != 0:
+            last = SourceError((done.stderr or done.stdout).strip())
+            if attempt < RETRY_ATTEMPTS:
+                print(
+                    f"looking up {revision} in {url}: attempt {attempt}/{RETRY_ATTEMPTS} "
+                    f"failed, retrying ({last})",
+                    file=sys.stderr,
+                )
+                time.sleep(RETRY_DELAY_SECONDS)
+                continue
+            raise SourceError(
+                f"looking up tag {revision} in {url} failed after {RETRY_ATTEMPTS} attempts: {last}"
+            )
+        peeled = direct = None
+        for line in done.stdout.splitlines():
+            sha, _, name = line.partition("\t")
+            if name == f"{ref}^{{}}":  # ls-remote's peeled-tag line, the commit itself
+                peeled = sha
+            elif name == ref:
+                direct = sha
+        if peeled or direct:
+            return peeled or direct
+        raise SourceError(
+            f"tag {revision} is not in {url}: check {REVISION_KEYS.get(engine, 'the revision')} "
+            "in versions.env (a tag or a full commit hash, never a branch)"
+        )
+    raise SourceError(f"looking up tag {revision} in {url} failed")  # unreachable
+
+
+def local_tag_commit(directory: Path, revision: str) -> str | None:
+    """What the fetched local refs say the tag points at, or None when it is not there."""
+    done = git(directory, "rev-parse", "--verify", f"refs/tags/{revision}^{{commit}}", check=False)
+    if done.returncode != 0:
+        return None
+    return done.stdout.strip() or None
+
+
+def ensure_repo(directory: Path, engine: str, commit: str | None = None) -> bool:
+    """A blobless clone of the engine's repository; True when the network was used.
+
+    A clone that already holds ``commit`` is left alone — an installed build reuses its
+    objects offline.  Anything else fetches from upstream (``--tags --force``: a tag that
+    moved updates the local copy instead of being rejected), and a commit the clone
+    missed is fetched by SHA.
     """
     url = REPOSITORIES[engine]
     if (directory / ".git").is_dir():
-        def fetch():
-            # --tags --force: a tag that moved upstream must update the local copy instead
-            # of being rejected ("would clobber existing tag"); the lock decides whether the
-            # moved resolution is ever used.
-            done = git(directory, "fetch", "--tags", "--force", "origin", check=False)
-            if done.returncode != 0:
-                raise SourceError((done.stderr or done.stdout).strip())
-        _retry(f"fetching {url}", fetch)
-        return
+        if commit is not None and commit_present(directory, commit):
+            return False
+        _retry(f"fetching {url}", lambda: _fetch(directory))
+        if commit is not None:
+            _ensure_commit(directory, engine, commit)
+        return True
+
+    directory.parent.mkdir(parents=True, exist_ok=True)
 
     def clone():
-        directory.parent.mkdir(parents=True, exist_ok=True)
         done = subprocess.run(
             ["git", "clone", "--filter=blob:none", "--no-checkout", url, str(directory)],
             env=_git_env(),
@@ -228,45 +413,37 @@ def ensure_repo(directory: Path, engine: str) -> None:
             raise SourceError((done.stderr or done.stdout).strip())
 
     _retry(f"cloning {url} into {directory}", clone)
+    if commit is not None:
+        _ensure_commit(directory, engine, commit)
+    return True
 
 
-def resolve_commit(directory: Path, engine: str, revision: str) -> str:
-    """The commit a revision names, in an existing checkout, against the fetched upstream refs.
-
-    A full commit hash must exist in the repository (fetched by SHA when the clone missed it);
-    a tag is read from the fetched refs.  The caller decides what a resolution means — this
-    function never mutates HEAD.
-    """
-    if FULL_HASH.match(revision):
-        if git(directory, "cat-file", "-e", f"{revision}^{{commit}}", check=False).returncode == 0:
-            return revision
-
-        def fetch_sha():
-            done = git(directory, "fetch", "origin", revision, check=False)
-            if done.returncode != 0:
-                raise SourceError((done.stderr or done.stdout).strip())
-
-        _retry(f"fetching commit {revision} from {REPOSITORIES[engine]}", fetch_sha)
-        if git(directory, "cat-file", "-e", f"{revision}^{{commit}}", check=False).returncode == 0:
-            return revision
-        raise SourceError(
-            f"commit {revision} is not in {REPOSITORIES[engine]}: "
-            f"check {REVISION_KEYS.get(engine, 'the revision')} in versions.env"
-        )
-
-    done = git(directory, "rev-parse", "--verify", f"refs/tags/{revision}^{{commit}}", check=False)
+def _fetch(directory: Path) -> None:
+    done = git(directory, "fetch", "--tags", "--force", "origin", check=False)
     if done.returncode != 0:
+        raise SourceError((done.stderr or done.stdout).strip())
+
+
+def _fetch_sha(directory: Path, commit: str) -> None:
+    done = git(directory, "fetch", "origin", commit, check=False)
+    if done.returncode != 0:
+        raise SourceError((done.stderr or done.stdout).strip())
+
+
+def _ensure_commit(directory: Path, engine: str, commit: str) -> None:
+    if commit_present(directory, commit):
+        return
+    _retry(f"fetching commit {commit} from {REPOSITORIES[engine]}", lambda: _fetch_sha(directory, commit))
+    if not commit_present(directory, commit):
         raise SourceError(
-            f"tag {revision} is not in {REPOSITORIES[engine]}: check "
-            f"{REVISION_KEYS.get(engine, 'the revision')} in versions.env "
-            "(a tag or a full commit hash, never a branch)"
+            f"commit {commit} is not in {REPOSITORIES[engine]}: "
+            f"check {COMMIT_KEYS.get(engine, 'the revision')} in versions.env"
         )
-    return done.stdout.strip()
 
 
 def prepare_tree(directory: Path, commit: str) -> None:
     """Detached HEAD at ``commit`` with pristine tracked files, so patches apply cleanly."""
-    if git_head(directory) == commit and not _tree_dirty(directory):
+    if git_head(directory) == commit and not modified_tracked(directory):
         return
     done = git(directory, "checkout", "--detach", "--force", commit, check=False)
     if done.returncode != 0:
@@ -278,8 +455,6 @@ def prepare_tree(directory: Path, commit: str) -> None:
 
 def require_tools(tools: dict[str, str]) -> None:
     """Every entry must be on PATH; the message names the tool and how to get it."""
-    import shutil
-
     for tool, hint in tools.items():
         if shutil.which(tool) is None:
             raise ToolError(f"Missing {tool}, required to build. {hint}")
@@ -299,12 +474,75 @@ def build_jobs() -> int:
     return os.cpu_count() or 1
 
 
+def _version_line(command: tuple[str, ...], pattern: str | None = None) -> str | None:
+    """One identity line of a tool's --version, for the build identity."""
+    if shutil.which(command[0]) is None:
+        return None
+    try:
+        done = subprocess.run(
+            [*command, "--version"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode != 0:
+        return None
+    lines = [line.strip() for line in done.stdout.splitlines() if line.strip()]
+    if pattern:
+        for line in lines:
+            if pattern in line:
+                return line
+    return lines[0] if lines else None
+
+
+def toolchain() -> dict[str, str | None]:
+    """The compilers and the CUDA toolkit the artifacts are built with."""
+    return {
+        "cc": _version_line(("cc",)),
+        "c++": _version_line(("c++",)),
+        "nvcc": _version_line(("nvcc",), "release"),
+    }
+
+
+def toolchain_key() -> str:
+    return digest(toolchain())
+
+
 def run(cmd: list[str], *, cwd: Path | None = None, what: str) -> None:
     """Run one build command with its output on the terminal; a failure names the command."""
     print(f"==> {what}", flush=True)
     done = subprocess.run(cmd, cwd=cwd)
     if done.returncode != 0:
         raise SourceError(f"{what} failed (exit {done.returncode}): {shlex.join(cmd)}")
+
+
+def local_shared_libraries(binary: Path, root: Path) -> tuple[str, ...]:
+    """The shared libraries a built binary loads from inside the build tree.
+
+    llama.cpp links its server against the libraries the build produces, found through a
+    RUNPATH beside the binary; they are artifacts too and must be verified with it.
+    """
+    if shutil.which("ldd") is None:
+        raise ToolError("Missing ldd, required to enumerate the shared libraries of the build.")
+    done = subprocess.run(["ldd", str(binary)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if done.returncode != 0:
+        raise SourceError(f"ldd {binary} failed: {(done.stderr or done.stdout).strip()}")
+    found = set()
+    for line in done.stdout.splitlines():
+        fields = line.split()
+        if len(fields) < 3 or not fields[2].startswith("/"):
+            continue
+        path = Path(fields[2])
+        if not path.is_file():
+            continue
+        try:
+            found.add(str(path.resolve().relative_to(root.resolve())))
+        except (ValueError, OSError):
+            continue
+    return tuple(sorted(found))
 
 
 def state_path(directory: Path) -> Path:
@@ -361,7 +599,7 @@ def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
     return hasher.hexdigest()
 
 
-def record_artifacts(directory: Path, artifacts: tuple[str, ...]) -> dict:
+def record_artifacts(directory: Path, artifacts: Sequence[str]) -> dict:
     """Hash and size every artifact of a finished build; a missing one is a build failure."""
     recorded = {}
     for relative in artifacts:
@@ -400,66 +638,115 @@ def provision(
     engine: str,
     *,
     tools: dict[str, str],
-    config: Callable[[Path], dict],
+    config: Callable[[], dict],
     steps: Callable[[Path, str], None],
-    artifacts: tuple[str, ...],
+    artifacts: Callable[[Path], Sequence[str]],
     revision: str | None = None,
+    verify: Callable[[Path], bool] | None = None,
+    dirty_allowed: tuple[str, ...] = (),
 ) -> None:
-    """Resolve, check out, build, verify and stamp one engine, or do nothing when current.
+    """Resolve, check out, build, verify, stamp and publish one engine — or do nothing.
 
-    ``config(directory)`` returns the inputs that shape the artifacts (dependency revisions,
-    build settings, local patches); when the checkout is not there yet it reports those
-    entries as absent, and the stamped state always uses the values read after the build.
+    ``config()`` returns the local inputs that shape the artifacts (dependency commits,
+    build settings, environment, local patches); it never reads a checkout, so the build
+    key — and with it the isolated build directory — is known before anything is cloned.
     ``steps(directory, commit)`` runs the engine's own build commands against a pristine
-    detached checkout.  The whole lifecycle holds one lock per directory, so parallel setups
-    of the same engine serialize and setups of different engines run side by side.  An
-    interrupted build leaves no state behind; the next run resets the tree, reapplies the
-    patches and builds again.
+    detached checkout.  ``artifacts(directory)`` names the finished artifacts to verify
+    and stamp.  ``verify(directory)`` checks what file hashes cannot (a working Python
+    environment, sidecars), and ``dirty_allowed`` lists the tracked files the engine's
+    local patches legitimately differ in.
+
+    The lifecycle holds one lock per engine revision.  A trusted build republishes its
+    pointer and returns without touching the network or the compiler.  Anything else
+    rebuilds: a manifest that is gone or foreign, or artifacts that no longer verify,
+    discards the build directory and rebuilds from source — corrupt bytes are never
+    re-hashed and stamped; a drifted tree or broken dependencies reset and rebuild in
+    place.  A published build being reworked loses its pointer first and gains it back
+    only after the new artifacts verify, and a rebuild that fails leaves the previous
+    published build — if any — exactly as it was.
     """
     require_tools(tools)
-    revision = revision if revision is not None else revision_of(engine)
-    directory = managed_dir(engine, revision)
+    revision, commit = resolve_pins(engine, revision)
+    config_hash = digest(config())
+    key = digest({
+        "engine": engine,
+        "commit": commit,
+        "config": config_hash,
+        "toolchain": toolchain_key(),
+    })
+    rev_dir = revision_dir(engine, revision)
+    build_dir = rev_dir / "builds" / key
 
     with build_lock(engine, revision):
-        state = read_state(directory)
+        state = read_state(build_dir)
         if (
             state is not None
             and state.get("revision") == revision
-            and (directory / ".git").is_dir()
-            and git_head(directory) == state.get("commit")
-            and state.get("config") == digest(config(directory))
+            and state.get("commit") == commit
+            and state.get("config") == config_hash
             and state.get("artifacts")
-            and verify_artifacts(directory, state["artifacts"])
+            and verify_artifacts(build_dir, state["artifacts"])
+            and tree_matches(build_dir, commit, dirty_allowed)
+            and (verify is None or verify(build_dir))
         ):
+            publish(rev_dir, engine, revision, commit, key)
             return
 
-        ensure_repo(directory, engine)
-        resolved = resolve_commit(directory, engine, revision)
-        commit = resolved
-        if state is not None and state.get("revision") == revision and state.get("commit"):
-            if state["commit"] != resolved:
-                key = REVISION_KEYS.get(engine, "the revision")
+        # A rebuild is due.  Decide how untrusted the existing directory is.
+        has_contents = build_dir.is_dir() and any(build_dir.iterdir())
+        if not has_contents:
+            discard = False
+        elif state is None:
+            discard = True  # an invalid or missing manifest certifies nothing
+        elif state.get("commit") != commit:
+            discard = True  # built for another upstream commit
+        elif state.get("revision") != revision:
+            discard = True
+        elif not state.get("artifacts") or not verify_artifacts(build_dir, state["artifacts"]):
+            # Artifacts missing or corrupted: rebuild from source.  Incremental builds
+            # do not necessarily regenerate a corrupt output whose timestamp still
+            # looks valid, so corrupt bytes are never re-hashed and stamped as truth.
+            discard = True
+        else:
+            discard = False  # tree drifted, settings changed or dependencies broke:
+            # reset and repair in place, restamping afterwards
+
+        published = read_published(rev_dir)
+        if published is not None and published.get("key") == key:
+            unpublish(rev_dir)
+            print(
+                f"{engine}: withdrew the published pointer for build {key[:12]} while it is rebuilt",
+                file=sys.stderr,
+            )
+        if discard:
+            shutil.rmtree(build_dir)
+
+        network = ensure_repo(build_dir, engine, commit)
+        if network and not FULL_HASH.match(revision):
+            current = local_tag_commit(build_dir, revision)
+            if current is not None and current != commit:
                 print(
-                    f"{engine}: {revision} now points at {resolved[:12]}, but the locked build "
-                    f"stays at {state['commit'][:12]}; change {key} in versions.env to move it",
+                    f"{engine}: tag {revision} now points at {current[:12]} upstream, but the "
+                    f"locked commit stays {commit[:12]}; change {REVISION_KEYS[engine]} and "
+                    f"{COMMIT_KEYS[engine]} in versions.env to move",
                     file=sys.stderr,
                 )
-                commit = state["commit"]
 
-        prepare_tree(directory, commit)
-        steps(directory, commit)
+        prepare_tree(build_dir, commit)
+        steps(build_dir, commit)
 
-        recorded = record_artifacts(directory, artifacts)
-        if not verify_artifacts(directory, recorded):
+        recorded = record_artifacts(build_dir, tuple(artifacts(build_dir)))
+        if not verify_artifacts(build_dir, recorded):
             raise SourceError(f"{engine}: an artifact failed verification right after the build")
-        config_hash = digest(config(directory))
-        write_state(directory, {
+        if verify is not None and not verify(build_dir):
+            raise SourceError(f"{engine}: the runtime dependency check failed after the build")
+        write_state(build_dir, {
             "engine": engine,
             "revision": revision,
             "commit": commit,
             "config": config_hash,
-            "identity": digest({"engine": engine, "commit": commit, "config": config_hash}),
             "artifacts": recorded,
             "built_at": int(time.time()),
         })
-        print(f"{engine}: {revision} built at {commit[:12]}")
+        publish(rev_dir, engine, revision, commit, key)
+        print(f"{engine}: {revision} built at {commit[:12]} (build {key[:12]})")

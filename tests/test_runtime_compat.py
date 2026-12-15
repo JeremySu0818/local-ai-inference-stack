@@ -220,13 +220,13 @@ class CliTest(IsolatedTestCase):
             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
 
-    def test_source_dir_names_the_managed_directory(self):
+    def test_source_dir_names_the_revision_directory(self):
         done = self.run_module("llama_cpp", "source-dir")
         self.assertEqual(done.returncode, 0, done.stderr)
-        values = {"llama_cpp": source.revision_of("llama_cpp")}
+        revision = source.revision_of("llama_cpp")
         self.assertEqual(
             Path(done.stdout.strip()),
-            source.managed_dir("llama_cpp", values["llama_cpp"]),
+            source.revision_dir("llama_cpp", revision),
         )
 
     def test_a_bad_invocation_prints_the_usage(self):

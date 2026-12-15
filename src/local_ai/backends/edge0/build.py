@@ -19,7 +19,9 @@ equivalent): ``patches/router-access-log.patch`` takes the per-request record lo
 the portal, whose output the router already mirrors and logs itself, and
 :func:`patch_templates` writes the vision launch section into the engine's launch templates.
 The C++ patch is a Git patch that fails loudly when upstream moves the code; the template
-step is idempotent and its result is part of the build identity.
+step is idempotent and its result is part of the build identity.  The files the patches
+touch are the tree's only legitimate drift (``DIRTY_ALLOWED``), and what the engine
+environment must import (``PYTHON_MODULES``) is what the build's dependency check verifies.
 """
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 
 from .. import source
 from ..source import SourceError
@@ -45,6 +48,20 @@ ARTIFACTS = (
     "edge0-strata/.venv/bin/python",
     "edge0-strata/build-vision/bin/strata-vision",
 )
+
+# The tracked files the local patches legitimately differ in: the build lifecycle accepts
+# a tree whose only drift is these and resets everything else back to the checkout.
+DIRTY_ALLOWED = (
+    "edge0-infer/tools/cli/serve.cpp",
+    "edge0-infer/tools/cli/serve_delegate_proxy.cpp",
+    "edge0-strata/edge0/models/edge0-145b.json",
+    "edge0-strata/edge0/models/edge0-120b.json",
+)
+
+# What the engine environment must import for strata to run.  The dependency check is a
+# smoke import, not a hash of the whole environment: the requirements file itself is
+# fixed by the pinned Edge0 commit, so its content needs no pin of its own.
+PYTHON_MODULES = ("numpy", "jinja2", "regex", "yaml", "tqdm", "requests", "PIL", "psutil")
 
 TOOLS = {
     "cmake": "Install CMake and re-run ./setup.sh.",
@@ -93,14 +110,65 @@ def check_ggml_compatibility(directory: Path) -> str:
         )
     fields = version_file.read_text(encoding="utf-8").split()
     pinned = fields[0] if fields else ""
-    revision = source.revision_of(GGML_REVISION_ENGINE)
-    if pinned != revision:
+    _revision, commit = source.resolve_pins(GGML_REVISION_ENGINE)
+    if pinned != commit:
         raise SourceError(
-            f"EDGE0_GGML_REVISION is {revision}, but this Edge0 revision pins its ggml at "
+            f"EDGE0_GGML_REVISION is {commit}, but this Edge0 revision pins its ggml at "
             f"{pinned or '<unreadable>'} (edge0-strata/third_party/ggml/VERSION.txt); the "
             "ggml revision must follow upstream — set both to the value VERSION.txt names"
         )
-    return revision
+    return commit
+
+
+def _compute_capabilities() -> list[str]:
+    """The machine's GPU compute capabilities as CMake architecture numbers (sm_12.0 -> "120")."""
+    try:
+        done = subprocess.run(
+            ["nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if done.returncode != 0:
+        return []
+    capabilities = {line.strip().replace(".", "") for line in done.stdout.splitlines()}
+    return sorted((cap for cap in capabilities if cap.isdigit()), key=int)
+
+
+def _gpu_architectures() -> str:
+    """The CUDA architectures the strata build targets — part of the build identity.
+
+    ``STRATA_CUDA_ARCHITECTURES`` wins when it names architectures explicitly.  Unset or
+    ``native`` resolves to the machine's actual GPUs, so the identity records what was
+    compiled for rather than the word "native" and a toolkit or driver change that
+    alters the target rebuilds instead of reusing a stale build.  Without a working
+    nvidia-smi the literal "native" is the identity; CMake resolves it at configure time.
+    """
+    configured = os.environ.get("STRATA_CUDA_ARCHITECTURES", "").strip()
+    if configured and configured.lower() != "native":
+        return configured
+    capabilities = _compute_capabilities()
+    return ",".join(capabilities) if capabilities else "native"
+
+
+def runtime_dependencies(directory: Path) -> bool:
+    """The engine environment imports everything strata needs at run time.
+
+    File hashes cannot see a half-installed or broken ``.venv``; this is the build's
+    dependency check, run after the build and before publishing, and on every trusted
+    build the lifecycle reuses.
+    """
+    python = directory / "edge0-strata" / ".venv" / "bin" / "python"
+    if not python.is_file():
+        return False
+    try:
+        done = subprocess.run(
+            [str(python), "-c", f"import {', '.join(PYTHON_MODULES)}"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return False
+    return done.returncode == 0
 
 
 def apply_patches(directory: Path) -> None:
@@ -117,16 +185,20 @@ def apply_patches(directory: Path) -> None:
         source.git(directory, "apply", str(patch))
 
 
-def build_config(directory: Path) -> dict:
-    """Every input that shapes the artifacts: dependency revision, build settings, patches."""
-    requirements = directory / "edge0-strata" / "requirements.txt"
+def build_config(architectures: str | None = None) -> dict:
+    """Every input that shapes the artifacts: dependency commit, build settings, patches.
+
+    Checkout-independent by contract: the build key — and with it the isolated build
+    directory — is computed before anything is cloned.  The requirements file gets no
+    hash of its own; the pinned Edge0 commit fixes its content.
+    """
     return {
-        "ggml_revision": source.revision_of(GGML_REVISION_ENGINE),
+        "ggml_commit": source.resolve_pins(GGML_REVISION_ENGINE)[1],
         "strata": {
             "generator": "Ninja",
             "build_type": "Release",
             "cuda": True,
-            "architectures": os.environ.get("STRATA_CUDA_ARCHITECTURES", "native"),
+            "architectures": architectures if architectures is not None else _gpu_architectures(),
             "target": "strata",
         },
         "vision": {
@@ -138,10 +210,7 @@ def build_config(directory: Path) -> dict:
             "target": "strata-vision",
         },
         "infer": {"preset": "cpu", "target": "edge0-infer"},
-        "engine_python": {
-            "python": ENGINE_PYTHON,
-            "requirements_sha256": source.sha256_file(requirements) if requirements.is_file() else None,
-        },
+        "engine_python": {"python": ENGINE_PYTHON},
         "patches": {p.name: source.sha256_file(p) for p in sorted(PATCH_DIR.glob("*.patch"))},
         "templates": {
             "threads": _vision_threads(),
@@ -150,11 +219,11 @@ def build_config(directory: Path) -> dict:
     }
 
 
-def build_steps(directory: Path, _commit: str) -> None:
-    ggml_revision = check_ggml_compatibility(directory)
+def build_steps(directory: Path, _commit: str, architectures: str | None = None) -> None:
+    ggml_commit = check_ggml_compatibility(directory)
     ggml = directory / GGML_SUBDIR
-    source.ensure_repo(ggml, GGML_REVISION_ENGINE)
-    source.prepare_tree(ggml, source.resolve_commit(ggml, GGML_REVISION_ENGINE, ggml_revision))
+    source.ensure_repo(ggml, GGML_REVISION_ENGINE, ggml_commit)
+    source.prepare_tree(ggml, ggml_commit)
 
     jobs = source.build_jobs()
     strata = directory / "edge0-strata"
@@ -165,7 +234,8 @@ def build_steps(directory: Path, _commit: str) -> None:
             "-G", "Ninja",
             "-DCMAKE_BUILD_TYPE=Release",
             f"-DCMAKE_CUDA_COMPILER={nvcc}",
-            f"-DCMAKE_CUDA_ARCHITECTURES={os.environ.get('STRATA_CUDA_ARCHITECTURES', 'native')}",
+            "-DCMAKE_CUDA_ARCHITECTURES="
+            + (architectures if architectures is not None else _gpu_architectures()),
             "-DSTRATA_ENABLE_CUDA=ON",
             f"-DSTRATA_GGML_DIR={ggml}",
         ],
@@ -177,6 +247,11 @@ def build_steps(directory: Path, _commit: str) -> None:
     )
 
     venv = strata / ".venv"
+    if venv.is_dir() and not runtime_dependencies(directory):
+        # An interrupted uv run can leave a directory with no interpreter or half the
+        # requirements; --allow-existing would reuse that broken state, so drop it and
+        # let the steps below rebuild from the pinned requirements file.
+        shutil.rmtree(venv)
     source.run(
         ["uv", "venv", "--python", ENGINE_PYTHON, "--allow-existing", str(venv)],
         what="creating the engine environment",
@@ -218,5 +293,19 @@ def build_steps(directory: Path, _commit: str) -> None:
     )
 
 
+def build_artifacts(_directory: Path) -> tuple[str, ...]:
+    """Edge0's build-tree libraries are static; the named programs are the artifacts."""
+    return ARTIFACTS
+
+
 def ensure() -> None:
-    source.provision(ENGINE, tools=TOOLS, config=build_config, steps=build_steps, artifacts=ARTIFACTS)
+    architectures = _gpu_architectures()  # once: the identity and the build must agree
+    source.provision(
+        ENGINE,
+        tools=TOOLS,
+        config=lambda: build_config(architectures),
+        steps=lambda directory, commit: build_steps(directory, commit, architectures),
+        artifacts=build_artifacts,
+        verify=runtime_dependencies,
+        dirty_allowed=DIRTY_ALLOWED,
+    )

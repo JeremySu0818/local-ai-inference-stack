@@ -75,30 +75,39 @@ uv pip compile --torch-backend=cu132 --python-version 3.12 --python-platform x86
 
 ## 引擎版本與建置
 
-llama.cpp、Basalt 與 Edge0（含其 ggml 依賴）都由 `setup.sh` 從上游 Git repository 取得原始碼、在本機編譯，不再是預編譯發布套件或原始碼 tarball。版本由 [src/local_ai/backends/versions.env](../src/local_ai/backends/versions.env) 的四個鍵管理：
+llama.cpp、Basalt 與 Edge0（含其 ggml 依賴）都由 `setup.sh` 從上游 Git repository 取得原始碼、在本機編譯，不再是預編譯發布套件或原始碼 tarball。版本由 [src/local_ai/backends/versions.env](../src/local_ai/backends/versions.env) 管理：
 
 | 鍵 | 釘定的東西 |
 | --- | --- |
 | `LLAMA_CPP_REVISION` | llama.cpp（`llama-server`） |
+| `LLAMA_CPP_COMMIT` | `LLAMA_CPP_REVISION` 這個 tag 鎖定到的完整 commit |
 | `BASALT_REVISION` | Basalt（引擎、基準、視覺與伺服器） |
 | `EDGE0_REVISION` | Edge0（`edge0-infer`、`edge0-strata`、`strata-vision`） |
+| `EDGE0_COMMIT` | `EDGE0_REVISION` 這個 tag 鎖定到的完整 commit |
 | `EDGE0_GGML_REVISION` | Edge0 的 ggml 依賴所用的 llama.cpp commit |
 
-每個鍵接受 release tag 或完整 40 字元 commit hash，不接受浮動分支。Tag 在建置時解析成它指到的 commit，並鎖定在建置目錄的狀態裡：上游日後移動同一個 tag，再執行 `setup.sh` 也不會無聲換版——終端機會提示 tag 已移動，鎖定的建置保持原 commit。要跟隨新版本，就明確修改 versions.env（改成新的 tag 或 commit）。Edge0 的 ggml 依賴還必須與上游相容性一致：`EDGE0_GGML_REVISION` 要和該 Edge0 版本 `edge0-strata/third_party/ggml/VERSION.txt` 釘住的 commit 相同，不符時建置拒絕執行。
+每個 `*_REVISION` 鍵接受 release tag 或完整 40 字元 commit hash，不接受浮動分支。Tag 釘定時，把 tag 指到的完整 commit 一併記在對應的 `*_COMMIT` 鍵：新安裝、清空快取或首次建置失敗後，setup 都建同一份原始碼，而且 commit 已在本機時完全不需要網路。上游日後移動同一個 tag，也不會無聲換版——建置用的還是鎖定的 commit，setup 有連網時會提示 tag 已移動。要跟隨新版本，就明確修改 versions.env（新的 tag 與它的 commit）。完整 commit hash 釘定不需要 `*_COMMIT`：釘定值本身就是 commit。Edge0 的 ggml 依賴還必須與上游相容性一致：`EDGE0_GGML_REVISION` 要和該 Edge0 版本 `edge0-strata/third_party/ggml/VERSION.txt` 釘住的 commit 相同，不符時建置拒絕執行。
 
 ### 建置目錄與快取
 
-建置位於 XDG 快取下的版本化目錄：`$XDG_CACHE_HOME/local-ai-inference-stack/sources/<engine>/<revision>/`（預設 `~/.cache/local-ai-inference-stack/sources/…`），內容是 detached HEAD 的上游 checkout，保留 `.git` 供版本識別。每個目錄的 `.stack/build.json` 記錄鎖定的 commit、影響產物的輸入雜湊（依賴版本、建置設定、本地修補）與產物的 SHA-256。重複執行 `setup.sh` 時，這些輸入沒有改變、產物也通過校驗，就立即完成；有改變或產物缺失、損壞才重新編譯。不同版本的目錄互不干擾，也永不自動刪除。
+每個引擎版本配置目錄：`$XDG_CACHE_HOME/local-ai-inference-stack/sources/<engine>/<revision>/`（預設 `~/.cache/local-ai-inference-stack/sources/…`），裡面包兩層：
 
-編譯用 CMake 與 Ninja、Release build，並行數取自 `MAX_JOBS`（預設為 CPU 執行緒數）。Edge0 引擎的 GPU 架構用 `STRATA_CUDA_ARCHITECTURES` 指定（預設 `native`，即本機 GPU）。Basalt 走上游原生 preset 流程（`cmake --preset release` 與 `cmake --build --preset release`），預設編譯所有模型架構，並由上游的 `uv sync` 機制從 `pyproject.toml` 與 `uv.lock` 建立伺服器 `.venv`；Edge0 的引擎 `.venv` 則由其 `requirements.txt` 建立。
+- `builds/<key>/`：上游 checkout（detached HEAD，保留 `.git` 供版本識別）加上編譯產物。`<key>` 是建置識別的雜湊，涵蓋鎖定的 commit、依賴版本、所有影響產物的建置設定（含 CUDA toolkit、編譯器與 GPU 架構）、本地修補與工具鏈版本——不同設定與修補的產物各居其目錄，絕不共用。
+- `published.json`：發布指標，記錄目前通過驗證、供 runtime 使用的 build key。
+
+建置目錄完成後永不搬移：CMake cache、Python venv 與 RUNPATH 都 bake 了絕對路徑，搬移會直接弄壞產物；runtime 沿發布指標找到 canonical 目錄。每個建置目錄的 `.stack/build.json` 記錄 commit、組態雜湊與產物的 SHA-256/size。重複執行 `setup.sh` 時，可信的建置（指標指向它、產物校驗通過、tree 只有預期的 patch 差異、依賴檢查通過）只重新發布指標就完成，不碰網路也不編譯。
+
+產物損壞或遺失時，該建置目錄整個丟棄、從原始碼重建——增量建置不保證重新產生時間戳有效的損壞產物，所以損壞位元組絕不會被重新雜湊後當作正常；manifest 無效或屬於其他 commit 時同樣丟棄重建。Tree 漂移（非預期的修改）或依賴檢查失敗時，則在原地重設 tree、重跑建置步驟並重新標記。已發布的建置要重作時，先撤下發布指標，新產物通過驗證後才重新發布；重建失敗時，上一個成功發布的建置（若有）保持不變——建置中、失敗、中斷或損壞的產物絕不會被 runtime 視為可用。
+
+編譯用 CMake 與 Ninja、Release build，並行數取自 `MAX_JOBS`（預設為 CPU 執行緒數）。Edge0 引擎的 GPU 架構用 `STRATA_CUDA_ARCHITECTURES` 指定；預設 `native` 會解析成本機 GPU 的實際運算能力並納入建置識別（架構改變就重建，不會重用舊產物）。llama.cpp 的產物驗證涵蓋 server 動態連結的建置內共享庫（Linux 預設建成共享庫，RUNPATH 位在 binary 旁邊）。Edge0 與 Basalt 在產物雜湊之外，還各自在發布前以 smoke import 檢查引擎/伺服器 `.venv` 的 Python 依賴（Basalt 的 `.venv` 由上游 `uv sync` 從 `pyproject.toml` 與 `uv.lock` 建立；Edge0 的由其 `requirements.txt` 建立）；環境損壞時，建置步驟會先丟棄再重建。Basalt 走上游原生 preset 流程（`cmake --preset release` 與 `cmake --build --preset release`），預設編譯所有模型架構。
 
 ### 版本切換與回滾
 
-升級或回滾都是：改 versions.env 的鍵，再執行 `./setup.sh`。新版本有自己的建置目錄；舊版本的目錄一律保留，切回去時只要改回鍵值重跑 setup，舊建置通過校驗就不必重新編譯。執行時（router 與後端）只做路徑解析，不連網、不解析版本：有釘定版本且已標記完成的建置就用它；還沒跑過新版 `setup.sh` 時，暫用舊版佈局的安裝目錄（例如 `~/.cache/local-ai-inference-stack/basalt-v0.7.1/`），讓遷移期間的服務不中斷。
+升級或回滾都是：改 versions.env 的鍵（或影響產物的組態），再執行 `./setup.sh`。舊建置目錄一律保留，切回去時只要改回鍵值重跑 setup，舊建置通過校驗就只是重新發布指標，不必重新編譯。執行時（router 與後端）只做路徑解析，不連網、不解析版本、不跑 git：發布指標指向的建置就用它；釘定版本連建置目錄都還沒有時，暫用舊版佈局的安裝目錄（例如 `~/.cache/local-ai-inference-stack/basalt-v0.7.1/`），讓遷移期間的服務不中斷；釘定版本已有目錄但沒有發布中的建置時，runtime 直接使用它自己的路徑明確失敗，絕不靜默改用其他版本。
 
 ### 引擎修補
 
-Edge0 保留兩個本地修補，上游目前沒有等效功能。`src/local_ai/backends/edge0/patches/router-access-log.patch` 移除 `edge0-infer` 的逐請求紀錄輸出（Router 已自行鏡像並記錄該輸出）；它是標準 Git patch，上游程式移動、patch 無法套用時，建置會明確失敗，屆時更新 patch 或移動 `EDGE0_REVISION`。另一個是建置流程把視覺啟動設定（`strata-vision` 路徑、mmproj、CPU 執行緒數）寫入引擎啟動模板；此步驟可重複執行，結果納入建置識別。Basalt 與 llama.cpp 不打 patch，tree 保持上游原樣。
+Edge0 保留兩個本地修補，上游目前沒有等效功能。`src/local_ai/backends/edge0/patches/router-access-log.patch` 移除 `edge0-infer` 的逐請求紀錄輸出（Router 已自行鏡像並記錄該輸出）；它是標準 Git patch，上游程式移動、patch 無法套用時，建置會明確失敗，屆時更新 patch 或移動 `EDGE0_REVISION`。另一個是建置流程把視覺啟動設定（`strata-vision` 路徑、mmproj、CPU 執行緒數）寫入引擎啟動模板；此步驟可重複執行，結果納入建置識別。Patch 碰到的檔案（兩個 C++ 原始檔與兩個啟動模板）在 `edge0/build.py` 的 `DIRTY_ALLOWED` 中宣告，是 tree 唯一正當的漂移；其他任何修改都會觸發重設重建。Basalt 與 llama.cpp 不打 patch，tree 保持上游原樣。
 
 ### 執行回歸測試
 

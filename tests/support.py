@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -42,10 +43,14 @@ class FakeUpstream:
         git(self.repo, "commit", "-qm", f"commit {self._count}")
         return git(self.repo, "rev-parse", "HEAD")
 
-    def tag(self, name: str, at: str | None = None, move: bool = False) -> None:
+    def tag(self, name: str, at: str | None = None, move: bool = False, annotated: bool = True) -> None:
+        # Annotated by default: real release tags are, and only the peeled line of an
+        # annotated tag is the commit (the direct line is the tag object).
         args = ["tag"]
         if move:
             args.append("-f")
+        if annotated:
+            args += ["-a", "-m", f"{name} tag"]
         args.append(name)
         if at is not None:
             args.append(at)
@@ -70,6 +75,22 @@ class IsolatedTestCase(unittest.TestCase):
         os.environ["HOME"] = str(self.tmp / "home")
         (self.tmp / "home").mkdir()
         self.addCleanup(self._restore_env)
+
+        from local_ai.backends import source
+
+        # A fixture toolchain keeps the build keys deterministic and the tests fast;
+        # the real toolchain() is exercised by its own tests.
+        toolchain = mock.patch.object(
+            source,
+            "toolchain",
+            return_value={"cc": "fixture cc 1.0", "c++": "fixture c++ 1.0", "nvcc": "fixture nvcc 1.0"},
+        )
+        toolchain.start()
+        self.addCleanup(toolchain.stop)
+        # Retries stay instant: no test may spend seconds waiting on a dead remote.
+        delay = mock.patch.object(source, "RETRY_DELAY_SECONDS", 0)
+        delay.start()
+        self.addCleanup(delay.stop)
 
     def _restore_env(self) -> None:
         for key, value in self._saved_env.items():

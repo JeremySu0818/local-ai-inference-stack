@@ -1,7 +1,9 @@
-"""The Edge0 build: patch application and drift, template patching, ggml compatibility, commands."""
+"""The Edge0 build: patch application and drift, template patching, ggml compatibility,
+GPU-architecture identity, the dependency check, the venv self-heal and the commands."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -93,6 +95,13 @@ class PatchTest(Edge0Tree):
         self.assertIn("router-access-log.patch", message)
         self.assertIn("does not apply", message)
 
+    def test_the_patched_files_are_the_trees_only_legitimate_drift(self):
+        build.apply_patches(self.tree)
+        build.patch_templates(self.tree)
+        drifted = source.modified_tracked(self.tree)
+        self.assertEqual(drifted, set(build.DIRTY_ALLOWED))
+        self.assertTrue(source.tree_matches(self.tree, git(self.tree, "rev-parse", "HEAD"), build.DIRTY_ALLOWED))
+
 
 class TemplatePatchTest(Edge0Tree):
     def test_the_vision_section_is_written_once_and_stably(self):
@@ -123,11 +132,11 @@ class TemplatePatchTest(Edge0Tree):
 
 class GgmlCompatibilityTest(Edge0Tree):
     def test_the_upstream_pin_is_the_required_revision(self):
-        with mock.patch.object(source, "revision_of", return_value=GGML_PIN):
+        with mock.patch.object(source, "resolve_pins", return_value=(GGML_PIN, GGML_PIN)):
             self.assertEqual(build.check_ggml_compatibility(self.tree), GGML_PIN)
 
     def test_a_mismatched_pin_is_refused(self):
-        with mock.patch.object(source, "revision_of", return_value="b" * 40):
+        with mock.patch.object(source, "resolve_pins", return_value=("b" * 40, "b" * 40)):
             with self.assertRaises(source.SourceError) as caught:
                 build.check_ggml_compatibility(self.tree)
             message = str(caught.exception)
@@ -137,48 +146,97 @@ class GgmlCompatibilityTest(Edge0Tree):
 
     def test_a_missing_version_file_is_reported(self):
         (self.tree / "edge0-strata" / "third_party" / "ggml" / "VERSION.txt").unlink()
-        with mock.patch.object(source, "revision_of", return_value=GGML_PIN):
-            with self.assertRaises(source.SourceError) as caught:
-                build.check_ggml_compatibility(self.tree)
-            self.assertIn("incomplete", str(caught.exception))
+        with self.assertRaises(source.SourceError) as caught:
+            build.check_ggml_compatibility(self.tree)
+        self.assertIn("incomplete", str(caught.exception))
+
+
+class GpuArchitecturesTest(Edge0Tree):
+    def test_an_explicit_setting_wins(self):
+        with mock.patch.dict("os.environ", {"STRATA_CUDA_ARCHITECTURES": "89,90"}):
+            self.assertEqual(build._gpu_architectures(), "89,90")
+
+    def test_native_resolves_to_the_machines_gpus(self):
+        env = {k: v for k, v in os.environ.items() if k != "STRATA_CUDA_ARCHITECTURES"}
+        with mock.patch.dict("os.environ", env, clear=True):
+            with mock.patch.object(build, "_compute_capabilities", return_value=["89", "120"]):
+                self.assertEqual(build._gpu_architectures(), "89,120")
+
+    def test_native_means_the_literal_without_nvidia_smi(self):
+        env = {k: v for k, v in os.environ.items() if k != "STRATA_CUDA_ARCHITECTURES"}
+        with mock.patch.dict("os.environ", env, clear=True):
+            with mock.patch.object(build, "_compute_capabilities", return_value=[]):
+                self.assertEqual(build._gpu_architectures(), "native")
+
+    def test_the_query_normalizes_compute_capabilities(self):
+        good = mock.Mock(returncode=0, stdout="12.0\n12.0\nnot-a-cap\n")
+        with mock.patch.object(build.subprocess, "run", return_value=good):
+            self.assertEqual(build._compute_capabilities(), ["120"])
+        failed = mock.Mock(returncode=1, stdout="")
+        with mock.patch.object(build.subprocess, "run", return_value=failed):
+            self.assertEqual(build._compute_capabilities(), [])
+
+
+class RuntimeDependenciesTest(Edge0Tree):
+    def test_a_missing_environment_fails_the_check(self):
+        self.assertFalse(build.runtime_dependencies(self.tree))
+
+    def test_the_check_imports_every_module_and_reads_the_result(self):
+        python = self.tree / "edge0-strata" / ".venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text("x")
+        good = mock.Mock(returncode=0)
+        bad = mock.Mock(returncode=1)
+        with mock.patch.object(build.subprocess, "run", return_value=good) as run:
+            self.assertTrue(build.runtime_dependencies(self.tree))
+        command = run.call_args[0][0]
+        for module in build.PYTHON_MODULES:
+            self.assertIn(module, command[-1])
+        with mock.patch.object(build.subprocess, "run", return_value=bad):
+            self.assertFalse(build.runtime_dependencies(self.tree))
+
+    def test_an_unreadable_interpreter_fails_the_check(self):
+        python = self.tree / "edge0-strata" / ".venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text("not an interpreter\n")  # not executable
+        self.assertFalse(build.runtime_dependencies(self.tree))
 
 
 class BuildConfigTest(Edge0Tree):
-    def config(self):
-        with mock.patch.object(source, "revision_of", return_value=GGML_PIN):
-            return build.build_config(self.tree)
+    def config(self, architectures: str = "120") -> dict:
+        with mock.patch.object(source, "resolve_pins", return_value=(GGML_PIN, GGML_PIN)):
+            return build.build_config(architectures)
 
     def test_the_identity_covers_dependency_settings_and_patches(self):
         config = self.config()
-        self.assertEqual(config["ggml_revision"], GGML_PIN)
+        self.assertEqual(config["ggml_commit"], GGML_PIN)
+        self.assertEqual(config["strata"]["architectures"], "120")
         self.assertEqual(config["infer"], {"preset": "cpu", "target": "edge0-infer"})
         self.assertEqual(config["patches"], {
             name: source.sha256_file(path) for name, path in
             ((p.name, p) for p in sorted(PATCHES.glob("*.patch")))
         })
-        self.assertEqual(
-            config["engine_python"]["requirements_sha256"],
-            source.sha256_file(self.tree / "edge0-strata" / "requirements.txt"),
-        )
+        self.assertEqual(config["engine_python"], {"python": "3.12"})
         self.assertEqual(config["templates"]["threads"], build._vision_threads())
         self.assertRegex(config["templates"]["step"], r"^[0-9a-f]{64}$")
 
-    def test_changing_any_input_changes_the_identity(self):
+    def test_the_requirements_file_needs_no_hash_of_its_own(self):
+        # The pinned Edge0 commit fixes the requirements file's content; hashing it
+        # against a checkout would also make the identity depend on reading one.
         before = source.digest(self.config())
         (self.tree / "edge0-strata" / "requirements.txt").write_text("numpy==2\n")
-        self.assertNotEqual(source.digest(self.config()), before)
-
-        (self.tree / "edge0-strata" / "requirements.txt").write_text("numpy==1\n")
-        with mock.patch.dict("os.environ", {"STRATA_CUDA_ARCHITECTURES": "120-real"}):
-            self.assertNotEqual(source.digest(self.config()), before)
         self.assertEqual(source.digest(self.config()), before)
 
-        with mock.patch.object(source, "revision_of", return_value="c" * 40):
-            self.assertNotEqual(source.digest(build.build_config(self.tree)), before)
+    def test_changing_the_dependency_or_the_architectures_changes_the_identity(self):
+        before = source.digest(self.config())
+        self.assertNotEqual(source.digest(self.config("90")), before)
+        with mock.patch.object(source, "resolve_pins", return_value=("c" * 40, "c" * 40)):
+            self.assertNotEqual(source.digest(build.build_config("120")), before)
 
 
 class BuildStepsTest(Edge0Tree):
-    def test_the_commands_follow_the_upstream_build_flows(self):
+    def steps(self, **overrides):
+        """Run build_steps against the fixture tree with the build tools mocked out."""
         recorded = []
 
         def fake_run(cmd, *, cwd=None, what):
@@ -195,17 +253,26 @@ class BuildStepsTest(Edge0Tree):
             markers.append("templates")
             real_templates(directory)
 
-        with mock.patch.object(source, "run", fake_run), \
-             mock.patch.object(source, "ensure_repo"), \
-             mock.patch.object(source, "prepare_tree"), \
-             mock.patch.object(source, "resolve_commit", return_value=GGML_PIN), \
-             mock.patch.object(build, "apply_patches", side_effect=record_apply), \
-             mock.patch.object(build, "patch_templates", side_effect=record_templates), \
-             mock.patch.object(build.shutil, "which", return_value="/opt/cuda/bin/nvcc"), \
-             mock.patch.dict("os.environ", {"MAX_JOBS": "5", "STRATA_CUDA_ARCHITECTURES": "120"}):
-            with mock.patch.object(source, "revision_of", return_value=GGML_PIN):
-                build.build_steps(self.tree, "c" * 40)
+        patches = {
+            "run": mock.patch.object(source, "run", fake_run),
+            "ensure_repo": mock.patch.object(source, "ensure_repo"),
+            "prepare_tree": mock.patch.object(source, "prepare_tree"),
+            "resolve_pins": mock.patch.object(source, "resolve_pins", return_value=(GGML_PIN, GGML_PIN)),
+            "apply": mock.patch.object(build, "apply_patches", side_effect=record_apply),
+            "templates": mock.patch.object(build, "patch_templates", side_effect=record_templates),
+            "nvcc": mock.patch.object(build.shutil, "which", return_value="/opt/cuda/bin/nvcc"),
+            "env": mock.patch.dict("os.environ", {"MAX_JOBS": "5"}),
+        }
+        patches.update(overrides)
+        mocks = {}
+        for name, patcher in patches.items():
+            mocks[name] = patcher.start()
+            self.addCleanup(patcher.stop)
+        build.build_steps(self.tree, "c" * 40, "120")
+        return recorded, markers, mocks
 
+    def test_the_commands_follow_the_upstream_build_flows(self):
+        recorded, markers, _ = self.steps()
         ggml = self.tree / "edge0-strata" / "third_party" / "llama.cpp"
         strata = self.tree / "edge0-strata"
         infers = self.tree / "edge0-infer"
@@ -243,8 +310,33 @@ class BuildStepsTest(Edge0Tree):
         self.assertIn("(void)record;", self.read("edge0-infer/tools/cli/serve_delegate_proxy.cpp"))
         self.assertIn("--vision", json.loads(self.read("edge0-strata/edge0/models/edge0-145b.json"))["args"])
 
+    def test_a_broken_environment_is_dropped_before_the_build(self):
+        venv = self.tree / "edge0-strata" / ".venv"
+        (venv / "bin").mkdir(parents=True)
+        (venv / "bin" / "python").write_text("not an interpreter\n")
+        recorded, _, _ = self.steps()
+        # The fake interpreter fails the dependency check, so the directory was dropped
+        # for uv to rebuild from the pinned requirements.
+        self.assertFalse(venv.exists())
+        self.assertIn("creating the engine environment", [what for what, _, _ in recorded])
 
-class EnsureWiringTest(unittest.TestCase):
+    def test_a_healthy_environment_is_left_for_uv_to_reuse(self):
+        venv = self.tree / "edge0-strata" / ".venv"
+        (venv / "bin").mkdir(parents=True)
+        (venv / "bin" / "python").write_text("x")
+        with mock.patch.object(build, "runtime_dependencies", return_value=True):
+            recorded, _, _ = self.steps()
+        self.assertTrue((venv / "bin" / "python").exists())  # untouched: uv re-syncs in place
+        self.assertIn("creating the engine environment", [what for what, _, _ in recorded])
+
+    def test_the_ggml_checkout_is_prepared_at_the_pinned_commit(self):
+        _, _, mocks = self.steps()
+        ggml = self.tree / "edge0-strata" / "third_party" / "llama.cpp"
+        mocks["ensure_repo"].assert_called_once_with(ggml, "edge0_ggml", GGML_PIN)
+        mocks["prepare_tree"].assert_called_once_with(ggml, GGML_PIN)
+
+
+class EnsureWiringTest(IsolatedTestCase):
     def test_every_engine_builds_through_the_shared_lifecycle(self):
         from local_ai.backends.basalt import build as basalt_build
         from local_ai.backends.edge0 import build as edge0_build
@@ -256,24 +348,37 @@ class EnsureWiringTest(unittest.TestCase):
             captured[engine] = kwargs
 
         with mock.patch.object(source, "provision", fake_provision):
-            llama_build.ensure()
-            edge0_build.ensure()
-            basalt_build.ensure()
+            with mock.patch.object(edge0_build, "_gpu_architectures", return_value="120"):
+                llama_build.ensure()
+                edge0_build.ensure()
+                basalt_build.ensure()
 
         self.assertEqual(set(captured), {"llama_cpp", "edge0", "basalt"})
-        for engine, kwargs in captured.items():
-            self.assertEqual(set(kwargs), {"tools", "config", "steps", "artifacts"})
-            self.assertTrue(kwargs["artifacts"])
-        self.assertEqual(llama_build.ARTIFACTS, ("build/bin/llama-server",))
-        self.assertEqual(basalt_build.ARTIFACTS, (
-            "bin/basalt", "bin/basalt-bench", "bin/basalt-vision", ".venv/bin/python",
-        ))
-        self.assertEqual(edge0_build.ARTIFACTS, (
+        self.assertEqual(set(captured["llama_cpp"]), {"tools", "config", "steps", "artifacts"})
+        self.assertEqual(
+            set(captured["edge0"]), {"tools", "config", "steps", "artifacts", "verify", "dirty_allowed"}
+        )
+        self.assertEqual(set(captured["basalt"]), {"tools", "config", "steps", "artifacts", "verify"})
+        self.assertIs(captured["edge0"]["verify"], edge0_build.runtime_dependencies)
+        self.assertIs(captured["basalt"]["verify"], basalt_build.runtime_dependencies)
+        self.assertEqual(captured["edge0"]["dirty_allowed"], edge0_build.DIRTY_ALLOWED)
+
+        # The artifacts are callable and name the engine's programs.
+        self.assertEqual(captured["llama_cpp"]["artifacts"](self.tmp), ("build/bin/llama-server",))
+        self.assertEqual(captured["edge0"]["artifacts"](self.tmp), (
             "edge0-infer/build/cpu/bin/edge0-infer",
             "edge0-strata/build/strata",
             "edge0-strata/.venv/bin/python",
             "edge0-strata/build-vision/bin/strata-vision",
         ))
+        self.assertEqual(captured["basalt"]["artifacts"](self.tmp), (
+            "bin/basalt", "bin/basalt-bench", "bin/basalt-vision", ".venv/bin/python",
+        ))
+
+        # Edge0's config and steps see the one architecture resolved for this run.
+        with mock.patch.object(source, "resolve_pins", return_value=(GGML_PIN, GGML_PIN)):
+            config = captured["edge0"]["config"]()
+        self.assertEqual(config["strata"]["architectures"], "120")
 
 
 if __name__ == "__main__":

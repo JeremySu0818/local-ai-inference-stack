@@ -11,7 +11,7 @@ from .. import source
 
 ENGINE = "llama_cpp"
 
-ARTIFACTS = ("build/bin/llama-server",)
+ARTIFACT = "build/bin/llama-server"
 
 # The CUDA build settings the stack keeps: CUDA on, the embedded UI off, Release, Ninja.
 CONFIGURE = (
@@ -27,12 +27,26 @@ TOOLS = {
     "cmake": "Install CMake 3.14 or newer and re-run ./setup.sh.",
     "ninja": "Install Ninja and re-run ./setup.sh.",
     "nvcc": "Install the CUDA toolkit with nvcc and re-run ./setup.sh.",
+    "ldd": "ldd ships with glibc; a system without it cannot verify the build.",
 }
 
 
-def build_config(_directory: Path) -> dict:
+def build_config() -> dict:
     """The inputs that shape the artifacts: nothing here depends on the checkout."""
     return {"configure": list(CONFIGURE), "target": TARGET}
+
+
+def build_artifacts(directory: Path) -> tuple[str, ...]:
+    """The server and every shared library the build produced that it loads.
+
+    On Linux llama.cpp builds its libraries shared by default and the server finds them
+    through a RUNPATH beside itself; they are artifacts too and must be verified with
+    the binary, or a corrupt library would ride along unremarked.
+    """
+    server = directory / ARTIFACT
+    if not server.is_file():
+        return (ARTIFACT,)  # the record step reports the missing artifact
+    return (ARTIFACT,) + source.local_shared_libraries(server, directory)
 
 
 def build_steps(directory: Path, _commit: str) -> None:
@@ -49,4 +63,6 @@ def build_steps(directory: Path, _commit: str) -> None:
 
 
 def ensure() -> None:
-    source.provision(ENGINE, tools=TOOLS, config=build_config, steps=build_steps, artifacts=ARTIFACTS)
+    source.provision(
+        ENGINE, tools=TOOLS, config=build_config, steps=build_steps, artifacts=build_artifacts,
+    )

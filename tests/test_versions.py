@@ -25,6 +25,15 @@ class VersionsEnvTest(IsolatedTestCase):
         for key in ("BASALT_REVISION", "EDGE0_GGML_REVISION"):
             self.assertFullHash(self.values[key], key)
 
+    def test_tag_pins_record_the_commit_they_were_locked_to(self):
+        # A tag pin locks the source through the commit recorded beside it — the same
+        # source on a fresh install, a cleared cache and offline reuse.  A full
+        # commit-hash pin needs no record: the pin is its own commit.
+        self.assertFullHash(self.values["LLAMA_CPP_COMMIT"], "LLAMA_CPP_COMMIT")
+        self.assertFullHash(self.values["EDGE0_COMMIT"], "EDGE0_COMMIT")
+        self.assertNotIn("BASALT_COMMIT", self.values)
+        self.assertNotIn("EDGE0_GGML_COMMIT", self.values)
+
     def test_no_obsolete_install_pins_remain(self):
         for key in self.values:
             self.assertFalse(key.endswith("_SHA256"), f"{key} is a release-archive pin; git replaces it")
