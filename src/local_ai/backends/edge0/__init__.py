@@ -3,7 +3,8 @@
 edge0-infer is a portal: it starts edge0-strata, waits for the weights, and serves
 the OpenAI endpoints on a loopback port, so the router treats it like any other
 server backend.  Only this package knows the binaries, the pack layout, and
-the engine options the portal passes through.
+the engine options the portal passes through.  The engines are built from the
+pinned upstream revisions; see build.py for what the build assembles and patches.
 """
 from __future__ import annotations
 
@@ -14,24 +15,13 @@ import re
 import subprocess
 from urllib.parse import urlsplit
 
-from ..base import Backend, backend_versions, download, repository
-
-REVISION = backend_versions()["EDGE0_REVISION"]
-
-
-def cache_root() -> Path:
-    """The shared cache the build lives in, resolved only when a path is needed.
-
-    The registry imports this package into the router, so ``Path.home()`` must
-    not run at import time: a process with no ``HOME`` and no passwd entry for
-    its UID would otherwise fail to start even an HTTP-only router.
-    """
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+from .. import source
+from ..base import Backend, download, repository
 
 
 def source_dir() -> Path:
-    """The Edge0 build this revision expects."""
-    return cache_root() / "local-ai-inference-stack" / f"edge0-{REVISION[:7]}"
+    """The Edge0 build this backend launches: the pinned revision's directory."""
+    return source.runtime_dir("edge0")
 
 
 def infer() -> Path:

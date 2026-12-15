@@ -4,7 +4,7 @@
 
 ## 快速開始
 
-安裝需要 NVIDIA 驅動、CUDA Toolkit（含 `nvcc`）、C/C++ 編譯工具和 `curl`；`uv`、CMake 和 Ninja 會由 `setup.sh` 自動安裝。首次安裝會下載依賴和已設定的模型，請預留磁碟空間（Edge0 145B 的權重約 107 GB，Qwen4-35B-A3B-Fast 約 34 GB，Inkling 2 Mini 約 18 GB）。
+安裝需要 NVIDIA 驅動、CUDA Toolkit（含 `nvcc`）、C/C++ 編譯工具、`git` 和 `curl`；`uv`、CMake 和 Ninja 會由 `setup.sh` 自動安裝。llama.cpp、Basalt 與 Edge0 由 `setup.sh` 從上游 Git repository 取得原始碼並在本機編譯，版本釘在 [src/local_ai/backends/versions.env](src/local_ai/backends/versions.env)（見 [服務維運](docs/operations.md#引擎版本與建置)）。首次安裝會編譯三個引擎並下載依賴和已設定的模型，請預留磁碟空間與數十分鐘：模型權重（Edge0 145B 約 107 GB、Qwen4-35B-A3B-Fast 約 34 GB、Inkling 2 Mini 約 18 GB）之外，引擎原始碼與建置目錄各佔數 GB（XDG 快取下）。
 
 在專案目錄執行安裝，完成後啟動服務。
 

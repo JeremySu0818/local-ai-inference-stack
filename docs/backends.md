@@ -12,7 +12,7 @@ Router 依模型條目的 `backend` 選擇執行方式，依 `endpoints` 決定�
 
 ## llama_cpp
 
-後端以固定版本的 llama.cpp 載入 GGUF 權重。Qwen3.8、Gemma 4、Nemotron、Inkling 2 Mini 和 EmbeddingGemma 2 等模型共用此後端。支援視覺的模型可用 `mmproj` 指定投影檔，並以 `mmproj_repo` 指定其他來源。
+後端以釘定版本的 llama.cpp（上游原始碼，本機 CUDA 編譯）載入 GGUF 權重。Qwen3.8、Gemma 4、Nemotron、Inkling 2 Mini 和 EmbeddingGemma 2 等模型共用此後端。支援視覺的模型可用 `mmproj` 指定投影檔，並以 `mmproj_repo` 指定其他來源。版本的釘定與更新見 [服務維運](operations.md#引擎版本與建置)。
 
 `llama-server` 固定使用 `--n-gpu-layers all` 和 `--kv-unified`。`parallel` 個併發槽位共用 `context_size` 的容量。若要讓單一會話獨占上下文，可將 `parallel` 設為 1。
 
@@ -53,12 +53,13 @@ EmbeddingGemma 2 使用雙向注意力，輸入超過批次大小會直接失敗
 
 ## edge0
 
-Router 啟動 `edge0-infer`，由它啟動 `edge0-strata` 推論引擎並提供本機 OpenAI 相容 API。隨附設定使用 `Edge0-145B`。
+Router 啟動 `edge0-infer`，由它啟動 `edge0-strata` 推論引擎並提供本機 OpenAI 相容 API。隨附設定使用 `Edge0-145B`。`setup.sh` 從上游 repository 取得釘定版本並在本機編譯，見 [服務維運](operations.md#引擎版本與建置)。
 
-- 引擎依本機 GPU 架構編譯（Blackwell SM 12.0），權重為 NVFP4 格式。
+- 編譯三個程式：`edge0-infer`（portal）、`edge0-strata`（推論引擎，依本機 GPU 架構編譯，Blackwell SM 12.0；權重為 NVFP4 格式）與 `strata-vision`（圖片編碼器）。
+- edge0-strata 的 ggml 依賴跟隨上游 Edge0 版本自己在 `third_party/ggml/VERSION.txt` 釘定的 llama.cpp commit；`EDGE0_GGML_REVISION` 與它不符時建置會拒絕執行。
 - 需要約 107 GB 磁碟空間存放權重（建議 NVMe），載入後佔用約 30 GB 顯存；載入需數分鐘，因此 `startup_timeout_seconds` 設得比預設值大。
-- 僅支援 `chat/completions` 與 `responses`，不支援文字補全端點。
-- 支援圖片輸入：`setup.sh` 會另外編譯 `strata-vision`（llama.cpp 的 mtmd 讀取權重目錄的 `mmproj-BF16.gguf`），並把它寫入引擎啟動設定。圖片以 CPU 編碼，約 1 GB 記憶體、每張數秒，不佔顯存。
+- 僅支援 `chat/completions` 與 `responses` 端點，不支援文字補全端點。
+- 支援圖片輸入：`strata-vision`（llama.cpp 的 mtmd 讀取權重目錄的 `mmproj-BF16.gguf`）以 CPU 編碼，約 1 GB 記憶體、每張數秒，不佔顯存；建置時會把視覺啟動設定寫入引擎啟動模板（本地修補見 [服務維運](operations.md#引擎修補)）。
 
 ### 圖片輸入
 
@@ -91,8 +92,8 @@ curl http://127.0.0.1:9000/v1/chat/completions \
 
 Router 啟動 `bin/basalt serve`，由 Basalt 引擎在 NVIDIA Blackwell GPU（SM 12.0）上推論，並提供本機 OpenAI 相容 API。隨附設定使用 `Qwen4-35B-A3B-Fast`。
 
-- 引擎以固定版本的預設發布套件安裝：`setup.sh` 下載 tar.gz、校驗 SHA-256 後解壓到共用快取（`~/.cache/local-ai-inference-stack/`），並用套件內的 `requirements.txt` 建立伺服器專用的 `.venv`。不進行編譯，不需要 nvcc。
-- 需要 R580 或更新版本的 NVIDIA 驅動、CUDA 13 執行時函式庫，以及 glibc 2.38 與 GCC 13 的 libstdc++（Ubuntu 24.04 起）。
+- `setup.sh` 從上游 repository 取得釘定版本，以上游原生 CMake preset 流程編譯：預設編譯所有受支援的模型架構，引擎、`basalt-bench` 與 `basalt-vision` 輸出到原始碼目錄的 `bin/`，伺服器的 `.venv` 由上游 `pyproject.toml` 與 `uv.lock` 以 `uv sync` 建立。編譯需要 nvcc（CUDA 13）。見 [服務維運](operations.md#引擎版本與建置)。
+- 需要 R580 或更新版本的 NVIDIA 驅動與 CUDA 13 toolkit。
 - 權重是 Hugging Face repo 內的單一 `.basalt` 檔案（Qwen4-35B-A3B-Fast 約 34 GB），`setup.sh` 下載到共用 HF 快取，後端啟動時從快取解析路徑傳入。
 - 僅支援 `chat/completions`、`completions` 與 `responses`，不支援文字轉向量端點。
 - 支援圖片與影片輸入：`vision: dynamic` 在主 GPU 上以引擎內編碼器處理，閒置時不佔顯存；影片解碼需要機器上有 FFmpeg 6 到 9。

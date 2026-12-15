@@ -1,17 +1,15 @@
-"""llama.cpp backend: GGUF models served by llama-server."""
+"""llama.cpp backend: GGUF models served by a llama-server built from the pinned upstream revision."""
 from __future__ import annotations
 
 import base64
 import json
 import math
-import os
 from pathlib import Path
 import re
 import struct
 
-from ..base import Backend, backend_versions, download, repository
-
-VERSION = backend_versions()["LLAMA_CPP_VERSION"]
+from .. import source
+from ..base import Backend, download, repository
 
 DEFAULT_BATCH_SIZE = 2048
 CACHE_TYPES = {"f32", "f16", "bf16", "f8_e4m3", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1"}
@@ -32,19 +30,9 @@ def normalize_engine_arg(word: str) -> str:
     return word.replace("_", "-") if word.startswith("--") else word
 
 
-def cache_root() -> Path:
-    """The shared cache the build lives in, resolved only when a path is needed.
-
-    The registry imports this package into the router, so ``Path.home()`` must
-    not run at import time: a process with no ``HOME`` and no passwd entry for
-    its UID would otherwise fail to start even an HTTP-only router.
-    """
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-
-
 def source_dir() -> Path:
-    """The llama.cpp build this revision expects."""
-    return cache_root() / "local-ai-inference-stack" / f"llama.cpp-{VERSION}"
+    """The llama.cpp build this backend launches: the pinned revision's directory."""
+    return source.runtime_dir("llama_cpp")
 
 
 def server_path() -> Path:

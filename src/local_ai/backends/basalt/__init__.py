@@ -1,19 +1,17 @@
 """Basalt backend: Qwen4-35B-A3B and friends on NVIDIA Blackwell GPUs.
 
-Basalt ships as a prebuilt release archive: the engine binary, the Python
-server it runs over it, and the server's pinned requirements.  ``build.sh``
-fetches the archive into the shared cache and prepares its ``.venv``; the
-``serve`` entry point then starts ``bin/basalt serve`` over a cached
-``.basalt`` pack, so the router treats it like any other server backend.
+The engine is built from the pinned upstream revision with its own CMake preset flow:
+every model architecture, the programs into ``bin/``, and the server's ``.venv`` made
+from the upstream ``pyproject.toml`` and ``uv.lock`` (see build.py).  The ``serve``
+entry point then starts ``bin/basalt serve`` over a cached ``.basalt`` pack, so the
+router treats it like any other server backend.
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-from ..base import Backend, backend_versions, download, repository
-
-VERSION = backend_versions()["BASALT_VERSION"]
+from .. import source
+from ..base import Backend, download, repository
 
 KV_TYPES = ("fp16", "int8", "nvfp4", "q4_0", "k8v4", "k8v5")
 VISION_MODES = ("off", "dynamic", "cpu")
@@ -26,19 +24,9 @@ RESERVED_ARGS = (
 )
 
 
-def cache_root() -> Path:
-    """The shared cache the release lives in, resolved only when a path is needed.
-
-    The registry imports this package into the router, so ``Path.home()`` must
-    not run at import time: a process with no ``HOME`` and no passwd entry for
-    its UID would otherwise fail to start even an HTTP-only router.
-    """
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-
-
 def source_dir() -> Path:
-    """The Basalt release this version expects."""
-    return cache_root() / "local-ai-inference-stack" / f"basalt-{VERSION}"
+    """The Basalt build this backend launches: the pinned revision's directory."""
+    return source.runtime_dir("basalt")
 
 
 def engine() -> Path:

@@ -1,0 +1,29 @@
+diff --git a/edge0-infer/tools/cli/serve.cpp b/edge0-infer/tools/cli/serve.cpp
+index 2d5d189..10fcf6b 100644
+--- a/edge0-infer/tools/cli/serve.cpp
++++ b/edge0-infer/tools/cli/serve.cpp
+@@ -160,9 +160,8 @@ int serve_command(int argc,char** argv) {
+         auto save_record = [&](const portal::RequestRecord& record, const std::shared_ptr<TrackedRequest>& state) {
+             std::lock_guard<std::mutex> lock(status_mutex);
+             if (state->recorded) return;
+-            history.add(record); state->recorded = true;
++            state->recorded = true;
+             if (record.entered) { active_endpoint.clear(); active_source.clear(); }
+-            log(portal::record_json(record).dump());
+         };
+         std::mutex token_mutex;std::optional<edge0::CancelToken> active_token;
+         std::atomic<std::size_t> turn{0};
+diff --git a/edge0-infer/tools/cli/serve_delegate_proxy.cpp b/edge0-infer/tools/cli/serve_delegate_proxy.cpp
+index 6b2e096..d5fe154 100644
+--- a/edge0-infer/tools/cli/serve_delegate_proxy.cpp
++++ b/edge0-infer/tools/cli/serve_delegate_proxy.cpp
+@@ -190,8 +190,7 @@ int serve(int argc, char** argv, const Match& match) {
+         std::condition_variable idle;
+         auto save = [&](const ProxyRecord& record) {
+             std::lock_guard<std::mutex> lock(state_mutex);
+-            history.add(record);
+-            log(record_json(record).dump());
++            (void)record;
+         };
+         auto finish = [&](const std::shared_ptr<Forward>& f, int http_status) {
+             {

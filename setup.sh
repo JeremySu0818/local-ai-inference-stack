@@ -9,6 +9,10 @@ if ! command -v curl >/dev/null 2>&1; then
   printf 'Missing curl, required by setup.sh.\n' >&2
   exit 127
 fi
+if ! command -v git >/dev/null 2>&1; then
+  printf 'Missing git, required to build the engines from their upstream repositories.\n' >&2
+  exit 127
+fi
 if ! command -v uv >/dev/null 2>&1; then
   printf 'Installing uv...\n'
   curl -fsSL --retry 5 https://astral.sh/uv/install.sh | sh
@@ -40,35 +44,15 @@ if [[ "$BACKENDS" == *edge0* ]]; then need_edge0=1; fi
 need_basalt=0
 if [[ "$BACKENDS" == *basalt* ]]; then need_basalt=1; fi
 
-LLAMA_DIR=""
-if [[ "$need_llama" == 1 ]]; then
-  LLAMA_DIR=$("$PYTHON" -m local_ai.backends.llama_cpp source-dir)
-fi
-EDGE0_DIR=""
-if [[ "$need_edge0" == 1 ]]; then
-  EDGE0_DIR=$("$PYTHON" -m local_ai.backends.edge0 source-dir)
-fi
-BASALT_DIR=""
-if [[ "$need_basalt" == 1 ]]; then
-  BASALT_DIR=$("$PYTHON" -m local_ai.backends.basalt source-dir)
-fi
-
-build_llama=0
-if [[ "$need_llama" == 1 && ! -x "$LLAMA_DIR/build/bin/llama-server" ]]; then build_llama=1; fi
-build_edge0=0
-if [[ "$need_edge0" == 1 && ! ( -f "$EDGE0_DIR/.router-access-log-v1" \
-    && -f "$EDGE0_DIR/.router-vision-v1" \
-    && -x "$EDGE0_DIR/edge0-infer/build/cpu/bin/edge0-infer" \
-    && -x "$EDGE0_DIR/edge0-strata/build/strata" \
-    && -x "$EDGE0_DIR/edge0-strata/.venv/bin/python" \
-    && -x "$EDGE0_DIR/edge0-strata/build-vision/bin/strata-vision" ) ]]; then build_edge0=1; fi
-
+# Every engine builds from source with CMake and Ninja; the CUDA backends also need nvcc.
+# Each build below decides for itself whether its pinned revision is already built.
 need_cmake=0
-need_ninja=0
 need_nvcc=0
-if [[ "$build_llama" == 1 || "$build_edge0" == 1 ]]; then need_cmake=1; need_nvcc=1; fi
-if [[ "$build_edge0" == 1 ]]; then need_ninja=1; fi
-if [[ "$build_llama" == 1 && "${CMAKE_GENERATOR:-}" == *[Nn]inja* ]]; then need_ninja=1; fi
+if [[ "$need_llama" == 1 || "$need_edge0" == 1 || "$need_basalt" == 1 ]]; then
+  need_cmake=1
+  need_nvcc=1
+fi
+need_ninja=$need_cmake
 
 install_build_tool() {
   if [[ ! -f "$TOOLS_DIR/bin/python" ]]; then
@@ -93,14 +77,16 @@ if [[ "$need_nvcc" == 1 ]] && ! command -v nvcc >/dev/null 2>&1; then
   exit 127
 fi
 
-if [[ "$build_llama" == 1 ]]; then
-  bash "$ROOT_DIR/src/local_ai/backends/llama_cpp/build.sh" "$LLAMA_DIR"
+# One command per engine: resolve the revision in versions.env, lock it to a commit,
+# check it out detached under the XDG cache, build, verify and stamp the result.
+if [[ "$need_llama" == 1 ]]; then
+  "$PYTHON" -m local_ai.backends.llama_cpp build
 fi
-if [[ "$build_edge0" == 1 ]]; then
-  bash "$ROOT_DIR/src/local_ai/backends/edge0/build.sh" "$EDGE0_DIR"
+if [[ "$need_edge0" == 1 ]]; then
+  "$PYTHON" -m local_ai.backends.edge0 build
 fi
 if [[ "$need_basalt" == 1 ]]; then
-  bash "$ROOT_DIR/src/local_ai/backends/basalt/build.sh" "$BASALT_DIR"
+  "$PYTHON" -m local_ai.backends.basalt build
 fi
 
 "$PYTHON" -m scripts.prepare_models "$CONFIG_PATH"
@@ -108,12 +94,13 @@ fi
 printf 'Environment ready: %s\n' "$VENV_DIR"
 printf 'Router: %s/bin/uvicorn\n' "$VENV_DIR"
 if [[ "$need_llama" == 1 ]]; then
-  printf 'llama.cpp: %s/build/bin/llama-server\n' "$LLAMA_DIR"
+  printf 'llama.cpp: %s/build/bin/llama-server\n' "$("$PYTHON" -m local_ai.backends.llama_cpp source-dir)"
 fi
 if [[ "$need_edge0" == 1 ]]; then
+  EDGE0_DIR="$("$PYTHON" -m local_ai.backends.edge0 source-dir)"
   printf 'Edge0: %s/edge0-infer/build/cpu/bin/edge0-infer\n' "$EDGE0_DIR"
   printf 'Edge0 images: %s/edge0-strata/build-vision/bin/strata-vision\n' "$EDGE0_DIR"
 fi
 if [[ "$need_basalt" == 1 ]]; then
-  printf 'Basalt: %s/bin/basalt\n' "$BASALT_DIR"
+  printf 'Basalt: %s/bin/basalt\n' "$("$PYTHON" -m local_ai.backends.basalt source-dir)"
 fi
