@@ -6,7 +6,7 @@ Router 依模型條目的 `backend` 選擇執行方式，依 `endpoints` 決定�
 | --- | --- | --- |
 | [`llama_cpp`](#llama_cpp) | 啟動 `llama-server` 並代理 HTTP 請求 | 對話、文字補全、Responses、文字轉向量，部分模型接受圖片輸入 |
 | [`edge0`](#edge0) | 啟動 `edge0-infer` 並代理 HTTP 請求 | Edge0 145B 的對話、Responses 和圖片輸入 |
-| [`basalt`](#basalt) | 啟動 `bin/basalt serve` 並代理 HTTP 請求 | Qwen4-35B-A3B-Fast 與 Qwen3.8-Flash-Next 的對話、文字補全、Responses 和圖片輸入 |
+| [`basalt`](#basalt) | 啟動 `bin/basalt serve` 並代理 HTTP 請求 | Qwen4-35B-A3B-Fast、Qwen3.8-Flash-Next 與 Swift-Qwen4-35B-A3B-Fast 的對話、文字補全、Responses 和圖片輸入 |
 | [`qwen_image`](#qwen_image) | 在獨立 worker 中執行 Diffusers pipeline | Qwen Image 2.1 的圖片生成與編輯 |
 | [`http`](#http) | 依設定啟動自訂 HTTP 服務並代理請求 | 自訂模型條目可使用 |
 
@@ -90,14 +90,15 @@ curl http://127.0.0.1:9000/v1/chat/completions \
 
 ## basalt
 
-Router 啟動 `bin/basalt serve`，由 Basalt 引擎在 NVIDIA Blackwell GPU（SM 12.0）上推論，並提供本機 OpenAI 相容 API。隨附設定使用 `Qwen4-35B-A3B-Fast` 與 `Qwen3.8-Flash-Next`。
+Router 啟動 `bin/basalt serve`，由 Basalt 引擎在 NVIDIA Blackwell GPU（SM 12.0）上推論，並提供本機 OpenAI 相容 API。隨附設定使用 `Qwen4-35B-A3B-Fast`、`Qwen3.8-Flash-Next` 與 `Swift-Qwen4-35B-A3B-Fast`。
 
 - `setup.sh` 從上游 repository 取得釘定版本，以上游原生 CMake preset 流程編譯：預設編譯所有受支援的模型架構，引擎、`basalt-bench` 與 `basalt-vision` 輸出到原始碼目錄的 `bin/`，伺服器的 `.venv` 由上游 `pyproject.toml` 與 `uv.lock` 以 `uv sync` 建立。編譯需要 nvcc（CUDA 13）。見 [服務維運](operations.md#引擎版本與建置)。
 - 需要 R580 或更新版本的 NVIDIA 驅動與 CUDA 13 toolkit。
-- 權重是 Hugging Face repo 內的單一 `.basalt` 檔案（Qwen4-35B-A3B-Fast 約 34 GB、Qwen3.8-Flash-Next 約 123 GB），`setup.sh` 下載到共用 HF 快取，後端啟動時從快取解析路徑傳入。
+- 權重是 Hugging Face repo 內的單一 `.basalt` 檔案（Qwen4-35B-A3B-Fast 與 Swift-Qwen4-35B-A3B-Fast 各約 34 GB、Qwen3.8-Flash-Next 約 123 GB），`setup.sh` 下載到共用 HF 快取，後端啟動時從快取解析路徑傳入。
 - 僅支援 `chat/completions`、`completions` 與 `responses`，不支援文字轉向量端點。
 - 支援圖片與影片輸入：`vision: dynamic` 在主 GPU 上以引擎內編碼器處理，閒置時不佔顯存；影片解碼需要機器上有 FFmpeg 6 到 9。
 - `Qwen3.8-Flash-Next`（NVFP4 專家、Q6_K 密集投影）的 MTP 與 suffix drafting、adaptive expert cache、automatic prefill、tool calling、reasoning 與圖片、影片輸入由引擎原生啟用：reasoning effort 由 API client 控制（與其他模型一致），伺服器端不強制指定，其餘推論參數維持上游預設。
+- `Swift-Qwen4-35B-A3B-Fast`（Apache 2.0）是 Qwen4-35B-A3B 的衍生模型，以減少思維 token 為目標、維持基礎模型的準確性；pack 內含 MTP 與 DFlash 2 drafter 及視覺塔，推論設定與 `Qwen4-35B-A3B-Fast` 相同。
 
 ### 模型與引擎設定
 
@@ -117,7 +118,7 @@ Router 啟動 `bin/basalt serve`，由 Basalt 引擎在 NVIDIA Blackwell GPU（S
 
 引擎與伺服器自行設定的參數（如 `--max-context`、`--max-running`、`--kv`、`--vision`、`--ple-io`、`--alias`、`--host`、`--port`）不允許在 `engine_args` 中重複指定，設定載入時即會拒絕。
 
-隨附設定對兩個模型都使用 `--kv int8` 與 `--vision dynamic`：Qwen4-35B-A3B-Fast 另用 `--ple-io ram`；Qwen3.8-Flash-Next 用 `--ple-io direct`，並以 `--ram-reserve-mib 4096` 替系統其余部分保留 4 GiB 空閒記憶體（引擎預設 2048）。`parallel: 1` 讓單一請求獨占完整上下文。修改設定不會改變已載入的模型；下次載入模型時才會套用。
+隨附設定對三個模型都使用 `--kv int8` 與 `--vision dynamic`：Qwen4-35B-A3B-Fast 與 Swift-Qwen4-35B-A3B-Fast 另用 `--ple-io ram`；Qwen3.8-Flash-Next 用 `--ple-io direct`，並以 `--ram-reserve-mib 4096` 替系統其餘部分保留 4 GiB 空閒記憶體（引擎預設 2048）。Qwen3.8-Flash-Next 的 `parallel: 1` 讓單一請求獨占完整上下文。修改設定不會改變已載入的模型；下次載入模型時才會套用。
 
 ## qwen_image
 

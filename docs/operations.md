@@ -95,7 +95,7 @@ llama.cpp、Basalt 與 Edge0（含其 ggml 依賴）都由 `setup.sh` 從上游 
 - `builds/<key>/`：上游 checkout（detached HEAD，保留 `.git` 供版本識別）加上編譯產物。`<key>` 是建置識別的雜湊，涵蓋鎖定的 commit、依賴版本、所有影響產物的建置設定（含 CUDA toolkit、編譯器與 GPU 架構）、本地修補與工具鏈版本——不同設定與修補的產物各居其目錄，絕不共用。
 - `published.json`：發布指標，記錄目前通過驗證、供 runtime 使用的 build key。
 
-建置目錄完成後永不搬移：CMake cache、Python venv 與 RUNPATH 都 bake 了絕對路徑，搬移會直接弄壞產物；runtime 沿發布指標找到 canonical 目錄。每個建置目錄的 `.stack/build.json` 記錄 commit、組態雜湊與產物的 SHA-256/size。重複執行 `setup.sh` 時，可信的建置（指標指向它、產物校驗通過、tree 只有預期的 patch 差異、依賴檢查通過）只重新發布指標就完成，不碰網路也不編譯。
+建置目錄完成後永不搬移：CMake cache、Python venv 與 RUNPATH 都 bake 了絕對路徑，搬移會直接弄壞產物；runtime 沿發布指標找到 canonical 目錄。每個建置目錄的 `.stack/build.json` 記錄 commit、組態雜湊與產物的 SHA-256/size。重複執行 `setup.sh` 時，可信的建置（build.json 與目前釘定相符、產物校驗通過、tree 只有預期的 patch 差異、依賴檢查通過）只重新發布指標就完成，不碰網路也不編譯。
 
 產物損壞或遺失時，該建置目錄整個丟棄、從原始碼重建——增量建置不保證重新產生時間戳有效的損壞產物，所以損壞位元組絕不會被重新雜湊後當作正常；manifest 無效或屬於其他 commit 時同樣丟棄重建。Tree 漂移（非預期的修改）或依賴檢查失敗時，則在原地重設 tree、重跑建置步驟並重新標記。已發布的建置要重作時，先撤下發布指標，新產物通過驗證後才重新發布；重建失敗時，上一個成功發布的建置（若有）保持不變——建置中、失敗、中斷或損壞的產物絕不會被 runtime 視為可用。
 
@@ -108,14 +108,6 @@ llama.cpp、Basalt 與 Edge0（含其 ggml 依賴）都由 `setup.sh` 從上游 
 ### 引擎修補
 
 Edge0 保留兩個本地修補，上游目前沒有等效功能。`src/local_ai/backends/edge0/patches/router-access-log.patch` 移除 `edge0-infer` 的逐請求紀錄輸出（Router 已自行鏡像並記錄該輸出）；它是標準 Git patch，上游程式移動、patch 無法套用時，建置會明確失敗，屆時更新 patch 或移動 `EDGE0_REVISION`。另一個是建置流程把視覺啟動設定（`strata-vision` 路徑、mmproj、CPU 執行緒數）寫入引擎啟動模板；此步驟可重複執行，結果納入建置識別。Patch 碰到的檔案（兩個 C++ 原始檔與兩個啟動模板）在 `edge0/build.py` 的 `DIRTY_ALLOWED` 中宣告，是 tree 唯一正當的漂移；其他任何修改都會觸發重設重建。Basalt 與 llama.cpp 不打 patch，tree 保持上游原樣。
-
-### 執行回歸測試
-
-```bash
-.venv/bin/python -m unittest discover -s tests -t .
-```
-
-測試使用暫時的快取目錄與本地 fixture repository：不連網、不碰 GPU、不碰正式快取，也不影響執行中的服務。
 
 ## 開機自動啟動
 

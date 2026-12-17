@@ -241,6 +241,23 @@ models:
   - responses
   startup_timeout_seconds: 900
 
+- id: Swift-Qwen4-35B-A3B-Fast
+  backend: basalt
+  hf_repo: ukisai/Swift-Qwen4-35B-A3B-Basalt
+  pack: Swift-Qwen4-35B-A3B-NVFP4.basalt
+  context_size: 1048576
+  parallel: 2
+  model_options:
+    kv: int8
+    vision: dynamic
+    ple-io: ram
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+  stop_timeout_seconds: 60
+
 # Image Generation Models
 - id: Qwen-Image-2.1
   backend: qwen_image
