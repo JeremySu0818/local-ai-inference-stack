@@ -2,7 +2,7 @@
 
 ## 首次設定
 
-這份指南使用 user systemd 在開機時啟動服務，並透過 tmux 查看執行輸出。請先確認已安裝 tmux，並備妥 [README 列出的安裝需求](../README.md#快速開始)。範例使用 `/home/jeremy/local-ai-inference-stack`，請依實際帳號、專案位置及 Bash、tmux 的安裝路徑調整。
+這份指南使用 user systemd 在開機時啟動服務，並透過 tmux 查看執行輸出。請先確認已安裝 tmux，並備妥 [README 列出的安裝需求](../README.md#快速開始)。範例假設專案位於 `~/local-ai-inference-stack`。若專案放在其他位置，請調整兩個腳本中的專案路徑及服務的 `WorkingDirectory`，並依 Bash、tmux 的安裝路徑調整。
 
 建立啟動腳本：
 
@@ -13,7 +13,7 @@ cat > ~/.local/bin/local-ai-session <<'EOF'
 [ -r /etc/profile ] && . /etc/profile
 set -u
 
-cd /home/jeremy/local-ai-inference-stack || exit 1
+cd "$HOME/local-ai-inference-stack" || exit 1
 ./setup.sh
 status=$?
 if [ "$status" -eq 0 ]; then
@@ -41,7 +41,7 @@ case "$1" in
     if "$TMUX" has-session -t "=$SESSION" 2>/dev/null; then
       exit 0
     fi
-    exec "$TMUX" new-session -d -s "$SESSION" -c /home/jeremy/local-ai-inference-stack /home/jeremy/.local/bin/local-ai-session
+    exec "$TMUX" new-session -d -s "$SESSION" -c "$HOME/local-ai-inference-stack" "$HOME/.local/bin/local-ai-session"
     ;;
   stop)
     "$TMUX" kill-session -t "$SESSION" 2>/dev/null || true
@@ -65,10 +65,11 @@ Description=Local AI inference stack in tmux
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-Environment=HOME=/home/jeremy
-Environment=PATH=/home/jeremy/.local/bin:/usr/local/bin:/usr/bin
-ExecStart=/home/jeremy/.local/bin/local-ai-tmux start
-ExecStop=/home/jeremy/.local/bin/local-ai-tmux stop
+WorkingDirectory=%h/local-ai-inference-stack
+Environment=HOME=%h
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+ExecStart=%h/.local/bin/local-ai-tmux start
+ExecStop=%h/.local/bin/local-ai-tmux stop
 
 [Install]
 WantedBy=default.target
