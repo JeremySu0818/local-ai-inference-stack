@@ -151,6 +151,7 @@ models:
   engine_args:
   - --ram-reserve-mib
   - "4096"
+  - --fit-max-tokens
   endpoints:
   - chat/completions
   - completions
@@ -201,6 +202,8 @@ models:
     kv: int8
     vision: dynamic
     ple-io: ram
+  engine_args:
+  - --fit-max-tokens
   endpoints:
   - chat/completions
   - completions
@@ -251,6 +254,8 @@ models:
     kv: int8
     vision: dynamic
     ple-io: ram
+  engine_args:
+  - --fit-max-tokens
   endpoints:
   - chat/completions
   - completions
