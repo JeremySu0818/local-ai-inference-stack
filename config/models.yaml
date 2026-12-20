@@ -110,6 +110,8 @@ models:
   - draft-mtp
   - --spec-draft-n-max
   - "3"
+  - --override-kv
+  - nemotron_h_moe.context_length=int:1048576
   context_size: 1048576
   parallel: 8
   endpoints:
