@@ -19,7 +19,7 @@ models:
   startup_timeout_seconds: 2100
   stop_timeout_seconds: 60
 
-- id: gemma-4-E2B-it
+- id: Gemma-4-E2B-it
   backend: llama_cpp
   hf_repo: ggml-org/gemma-4-E2B-it-GGUF
   gguf: gemma-4-E2B-it-Q8_0.gguf
@@ -38,7 +38,7 @@ models:
   startup_timeout_seconds: 900
   mmproj: mmproj-gemma-4-E2B-it-BF16.gguf
 
-- id: gemma-4-E4B-it
+- id: Gemma-4-E4B-it
   backend: llama_cpp
   hf_repo: lmstudio-community/gemma-4-E4B-it-GGUF
   gguf: gemma-4-E4B-it-Q8_0.gguf
