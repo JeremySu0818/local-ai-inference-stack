@@ -89,7 +89,7 @@ models:
   context_size: 1048576
   parallel: 4
   model_options:
-    kv: int8
+    kv: nvfp4
     vision: dynamic
   engine_args:
   - --fit-max-tokens
