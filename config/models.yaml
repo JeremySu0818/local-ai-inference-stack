@@ -30,7 +30,7 @@ models:
   - --spec-draft-n-max
   - "3"
   context_size: 131072
-  parallel: 128
+  parallel: 32
   endpoints:
   - chat/completions
   - completions
@@ -50,7 +50,7 @@ models:
   - --spec-draft-n-max
   - "3"
   context_size: 131072
-  parallel: 64
+  parallel: 16
   endpoints:
   - chat/completions
   - completions
@@ -81,6 +81,24 @@ models:
   - completions
   - responses
   startup_timeout_seconds: 900
+
+- id: Muse-Glimmer-1.5-30B
+  backend: basalt
+  hf_repo: jesdga/Muse-Glimmer-1.5-Basalt
+  pack: Muse-Glimmer-1.5-30B-NVFP4.basalt
+  context_size: 1048576
+  parallel: 4
+  model_options:
+    kv: int8
+    vision: dynamic
+  engine_args:
+  - --fit-max-tokens
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+  stop_timeout_seconds: 60
 
 - id: NVIDIA-Nemotron-3.5-Lightning-30B-A3B
   backend: llama_cpp
@@ -125,7 +143,7 @@ models:
   hf_repo: lmstudio-community/Qwen3.8-27B-GGUF
   gguf: Qwen3.8-27B-Q4_K_M.gguf
   context_size: 262144
-  parallel: 8
+  parallel: 4
   engine_args:
   - --spec-type
   - draft-mtp
@@ -143,7 +161,7 @@ models:
   hf_repo: jesdga/Qwen3.8-Flash-Next-Basalt
   pack: Qwen3.8-FN-NVFP4-DQ6_K.basalt
   context_size: 262144
-  parallel: 1
+  parallel: 4
   model_options:
     kv: int8
     vision: dynamic
@@ -197,7 +215,7 @@ models:
   hf_repo: jesdga/Qwen4-35B-A3B-Basalt
   pack: Qwen4-35B-A3B-NVFP4.basalt
   context_size: 1048576
-  parallel: 2
+  parallel: 4
   model_options:
     kv: int8
     vision: dynamic
@@ -249,7 +267,7 @@ models:
   hf_repo: ukisai/Swift-Qwen4-35B-A3B-Basalt
   pack: Swift-Qwen4-35B-A3B-NVFP4.basalt
   context_size: 1048576
-  parallel: 2
+  parallel: 4
   model_options:
     kv: int8
     vision: dynamic
