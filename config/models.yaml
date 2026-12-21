@@ -87,7 +87,7 @@ models:
   hf_repo: jesdga/Muse-Glimmer-1.5-Basalt
   pack: Muse-Glimmer-1.5-30B-NVFP4.basalt
   context_size: 1048576
-  parallel: 4
+  parallel: 2
   model_options:
     kv: nvfp4
     vision: dynamic

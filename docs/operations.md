@@ -86,7 +86,7 @@ llama.cpp、Basalt 與 Edge0（含其 ggml 依賴）都由 `setup.sh` 從上游 
 | `EDGE0_COMMIT` | `EDGE0_REVISION` 這個 tag 鎖定到的完整 commit |
 | `EDGE0_GGML_REVISION` | Edge0 的 ggml 依賴所用的 llama.cpp commit |
 
-每個 `*_REVISION` 鍵接受 release tag 或完整 40 字元 commit hash，不接受浮動分支。Tag 釘定時，把 tag 指到的完整 commit 一併記在對應的 `*_COMMIT` 鍵：新安裝、清空快取或首次建置失敗後，setup 都建同一份原始碼，而且 commit 已在本機時完全不需要網路。上游日後移動同一個 tag，也不會無聲換版——建置用的還是鎖定的 commit，setup 有連網時會提示 tag 已移動。要跟隨新版本，就明確修改 versions.env（新的 tag 與它的 commit）。完整 commit hash 釘定不需要 `*_COMMIT`：釘定值本身就是 commit。Edge0 的 ggml 依賴還必須與上游相容性一致：`EDGE0_GGML_REVISION` 要和該 Edge0 版本 `edge0-strata/third_party/ggml/VERSION.txt` 釘住的 commit 相同，不符時建置拒絕執行。
+每個 `*_REVISION` 鍵接受 release tag 或完整 40 字元 commit hash，不接受浮動分支。Tag 釘定時，把 tag 指到的完整 commit 一併記在對應的 `*_COMMIT` 鍵：新安裝、清空快取或首次建置失敗後，setup 都建同一份原始碼，而且 commit 已在本機時完全不需要網路。上游日後移動同一個 tag，也不會無聲換版——建置用的還是鎖定的 commit，setup 有連網時會提示 tag 已移動。要跟隨新版本，就明確修改 versions.env（新的 tag 與它的 commit）；換 tag 時也可以先把對應的 `*_COMMIT` 留空，執行 `./setup.sh` 會透過網路解析並印出要填回的 commit。如果是 annotated tag（例如 `v1.1.1`），要記的是它指向的 commit（`git rev-parse <tag>^{}`），不是 tag 物件本身的 hash。完整 commit hash 釘定不需要 `*_COMMIT`：釘定值本身就是 commit。Edge0 的 ggml 依賴還必須與上游相容性一致：`EDGE0_GGML_REVISION` 要和該 Edge0 版本 `edge0-strata/third_party/ggml/VERSION.txt` 釘住的 commit 相同，不符時建置拒絕執行。
 
 ### 建置目錄與快取
 
