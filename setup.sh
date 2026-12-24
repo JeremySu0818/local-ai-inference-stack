@@ -34,7 +34,7 @@ CONFIG_PATH="${AI_ROUTER_CONFIG:-$ROOT_DIR/config/models.yaml}"
 BACKENDS="$(cd "$ROOT_DIR" && "$PYTHON" -c '
 import sys
 from local_ai.router.config import load_config
-print(" ".join(sorted({m.backend for m in load_config(sys.argv[1]).models.values()})))
+print(" ".join(dict.fromkeys(m.backend for m in load_config(sys.argv[1]).models.values())))
 ' "$CONFIG_PATH")"
 
 need_llama=0
@@ -79,15 +79,13 @@ fi
 
 # One command per engine: resolve the revision in versions.env, lock it to a commit,
 # check it out detached under the XDG cache, build, verify and stamp the result.
-if [[ "$need_llama" == 1 ]]; then
-  "$PYTHON" -m local_ai.backends.llama_cpp build
-fi
-if [[ "$need_edge0" == 1 ]]; then
-  "$PYTHON" -m local_ai.backends.edge0 build
-fi
-if [[ "$need_basalt" == 1 ]]; then
-  "$PYTHON" -m local_ai.backends.basalt build
-fi
+for backend in $BACKENDS; do
+  case "$backend" in
+    llama_cpp|edge0|basalt)
+      "$PYTHON" -m "local_ai.backends.$backend" build
+      ;;
+  esac
+done
 
 "$PYTHON" -m scripts.prepare_models "$CONFIG_PATH"
 
