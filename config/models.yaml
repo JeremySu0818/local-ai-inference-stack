@@ -100,6 +100,29 @@ models:
   startup_timeout_seconds: 900
   stop_timeout_seconds: 60
 
+- id: Mistral-5-Nano
+  backend: basalt
+  hf_repo: jesdga/Mistral-5-Nano-Basalt
+  pack: Mistral-5-Nano-Preview-MXFP4.basalt
+  context_size: 1048576
+  parallel: 2
+  model_options:
+    vision: dynamic
+  engine_args:
+  - --ram-reserve-mib
+  - "4096"
+  - --kv-pool
+  - "on"
+  - --spec
+  - "4"
+  - --fit-max-tokens
+  endpoints:
+  - chat/completions
+  - completions
+  - responses
+  startup_timeout_seconds: 900
+  stop_timeout_seconds: 60
+
 - id: NVIDIA-Nemotron-3.5-Lightning-30B-A3B
   backend: llama_cpp
   hf_repo: ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF
@@ -163,7 +186,7 @@ models:
   hf_repo: jesdga/Qwen3.8-Flash-Next-Basalt
   pack: Qwen3.8-FN-NVFP4-DQ6_K.basalt
   context_size: 262144
-  parallel: 4
+  parallel: 2
   model_options:
     kv: int8
     vision: dynamic
